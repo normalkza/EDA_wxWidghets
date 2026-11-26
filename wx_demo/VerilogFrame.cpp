@@ -1,4 +1,5 @@
 #include "VerilogFrame.h"
+#include "Canvas.h"
 #include <wx/stc/stc.h>
 #include <wx/notebook.h>
 #include <wx/splitter.h>
@@ -16,12 +17,13 @@
 #include <wx/log.h>
 #include <wx/msgdlg.h>
 #include <wx/menu.h>
+#include <wx/choicdlg.h>
 #include <algorithm>
 
 namespace
 {
 enum { IdCheck = wxID_HIGHEST + 12000, IdRun, IdStop, IdTools, IdSaveWave, IdCloseTab, IdTemplateModule, IdTemplateAdder,
-    IdTemplateDff, IdTemplateBench, IdReplace, IdComplete };
+    IdTemplateDff, IdTemplateBench, IdReplace, IdComplete, IdApplyCanvas };
 const char* Keywords = "always always_comb always_ff always_latch and assign automatic begin buf case casex casez cell cmos config deassign default defparam design disable edge else end endcase endconfig endfunction endgenerate endmodule endprimitive endspecify endtable endtask event for force forever fork function generate genvar highz0 highz1 if ifnone initial inout input integer join localparam logic macromodule module nand negedge nmos nor not or output parameter pmos posedge primitive pull0 pull1 pulldown pullup real realtime reg release repeat rnmos rpmos rtran signed small specify specparam strong0 strong1 supply0 supply1 table task time tran tri tri0 tri1 triand trior trireg unsigned vectored wait wand weak0 weak1 while wire wor xnor xor";
 wxString SettingsPath()
 {
@@ -60,8 +62,8 @@ void ConfigureEditor(wxStyledTextCtrl& editor)
 }
 }
 
-VerilogFrame::VerilogFrame(wxWindow* parent)
-    : wxFrame(parent, wxID_ANY, wxS("Verilog 代码工作区"), wxDefaultPosition, parent->FromDIP(wxSize(1100, 760))), m_timer(this)
+VerilogFrame::VerilogFrame(wxWindow* parent, Canvas* canvas)
+    : wxFrame(parent, wxID_ANY, wxS("Verilog 代码工作区"), wxDefaultPosition, parent->FromDIP(wxSize(1100, 760))), m_canvas(canvas), m_timer(this)
 {
     SetMinSize(FromDIP(wxSize(760, 550))); SetBackgroundColour(wxColour(243, 246, 251));
     SetFont(wxFontInfo(9).FaceName("Microsoft YaHei UI"));
@@ -84,6 +86,8 @@ VerilogFrame::VerilogFrame(wxWindow* parent)
     build->Append(IdCheck, wxS("编译检查\tF9")); build->Append(IdRun, wxS("运行仿真\tCtrl+F9")); build->Append(IdStop, wxS("停止\tShift+F9"));
     build->Append(IdSaveWave, wxS("另存 VCD 波形…")); build->AppendSeparator(); build->Append(IdTools, wxS("设置 Icarus 工具…"));
     menus->Append(build, wxS("构建")); SetMenuBar(menus); CreateStatusBar(2);
+    auto* canvasMenu = new wxMenu;
+    canvasMenu->Append(IdApplyCanvas, wxS("应用到画布…\tCtrl+Shift+Enter")); menus->Append(canvasMenu, wxS("画布"));
     auto* root = new wxBoxSizer(wxVERTICAL); auto* commands = new wxWrapSizer(wxHORIZONTAL);
     const auto button = [&](const wxString& label, int id) {
         auto* control = new wxButton(this, id, label); commands->Add(control, 0, wxRIGHT | wxBOTTOM, FromDIP(5)); return control;
@@ -91,6 +95,8 @@ VerilogFrame::VerilogFrame(wxWindow* parent)
     button(wxS("新建"), wxID_NEW); button(wxS("打开"), wxID_OPEN); button(wxS("保存"), wxID_SAVE);
     m_check = button(wxS("编译检查"), IdCheck); m_run = button(wxS("运行仿真"), IdRun); m_stop = button(wxS("停止"), IdStop);
     m_wave = button(wxS("另存波形"), IdSaveWave); m_tools = button(wxS("工具设置"), IdTools);
+    m_applyCanvas = button(wxS("应用到画布"), IdApplyCanvas);
+    m_applyCanvas->SetToolTip(wxS("将未保存的单比特组合逻辑转换为元件和连线，确认后更新主画布；可在主窗口撤销。"));
     root->Add(commands, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
     auto* settings = new wxBoxSizer(wxHORIZONTAL);
     settings->Add(new wxStaticText(this, wxID_ANY, wxS("顶层模块")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
@@ -124,6 +130,7 @@ VerilogFrame::VerilogFrame(wxWindow* parent)
         else if (id == IdCloseTab) this->CloseTab(); else if (id == wxID_EXIT) Close();
         else if (id == IdCheck || id == IdRun) Build(id == IdRun); else if (id == IdStop) this->Stop();
         else if (id == IdTools) ConfigureTools(); else if (id == IdSaveWave) this->SaveWave();
+        else if (id == IdApplyCanvas) ApplyToCanvas();
         else if (id >= IdTemplateModule && id <= IdTemplateBench) InsertTemplate(id);
         else if (id == wxID_FIND || id == IdReplace) ShowFind(id == IdReplace);
         else if (auto* current = Current())
@@ -277,8 +284,97 @@ void VerilogFrame::InsertTemplate(int kind)
 bool VerilogFrame::AddFromCircuit(const CircuitDocument& document, wxString& error)
 {
     wxString code; if (!VerilogWorkspace::FromCircuit(document, code, error)) return false;
+    wxString moduleName = "circuit_top"; unsigned suffix = m_nextId;
+    const auto nameUsed = [&](const wxString& name) {
+        return std::any_of(m_documents.begin(), m_documents.end(), [&](const auto& item) { return item->editor->GetText().Contains(name); });
+    };
+    while (nameUsed(moduleName))
+    {
+        if (suffix - m_nextId > 1024) { error = wxS("无法为画布导出分配唯一模块名，请先关闭部分文件。"); return false; }
+        moduleName = wxString::Format("circuit_top_%u", suffix++);
+    }
+    code.Replace("module circuit_top", "module " + moduleName);
     if (!AddDocument(wxString::Format("circuit_%u.v", m_nextId), code)) { error = wxS("打开的文件过多。"); return false; }
-    m_top->SetValue("circuit_top"); return true;
+    if (auto* canvas = m_canvas.get())
+    {
+        CanvasBinding binding; binding.link.linked = true; binding.link.exportedNames = true;
+        binding.identity = canvas->GetDocumentIdentity(); binding.revision = canvas->GetDocumentRevision();
+        m_canvasBindings[moduleName] = std::move(binding);
+    }
+    m_top->SetValue(moduleName); return true;
+}
+
+std::vector<VerilogWorkspace::Source> VerilogFrame::CanvasSources() const
+{
+    std::vector<VerilogWorkspace::Source> sources;
+    for (const auto& document : m_documents)
+    {
+        const auto extension = wxFileName(document->name).GetExt().Lower();
+        if ((extension == "v" || extension == "sv") && !document->editor->GetText().empty())
+            sources.push_back({document->id, document->name, document->path, document->editor->GetText()});
+    }
+    return sources;
+}
+void VerilogFrame::ImportError(const wxString& error, const VerilogWorkspace::Diagnostic& diagnostic)
+{
+    m_lastResult.diagnostics.clear(); m_diagnostics->DeleteAllItems(); m_buildGeneration = m_generation;
+    if (diagnostic.sourceId && Find(diagnostic.sourceId))
+    {
+        const auto* document = Find(diagnostic.sourceId); m_lastResult.diagnostics.push_back(diagnostic);
+        const auto row = m_diagnostics->InsertItem(0, document->name);
+        m_diagnostics->SetItem(row, 1, wxString::Format("%d", diagnostic.line)); m_diagnostics->SetItem(row, 2, diagnostic.message);
+        m_diagnostics->SetItemData(row, 0); JumpToDiagnostic(row);
+    }
+    Report(wxS("未更新画布：") + error); UpdateActions();
+}
+bool VerilogFrame::PrepareCanvas(const wxString& top, VerilogImport::Result& result, wxString& error)
+{
+    auto* canvas = m_canvas.get();
+    if (!canvas) { error = wxS("主画布已关闭。"); return false; }
+    VerilogImport::Link previous;
+    if (const auto binding = m_canvasBindings.find(top); binding != m_canvasBindings.end() && binding->second.identity == canvas->GetDocumentIdentity())
+        previous = binding->second.link;
+    VerilogWorkspace::Diagnostic diagnostic;
+    if (!VerilogImport::Convert(CanvasSources(), top, canvas->ExportDocument(), previous, canvas->GetClientSize(), result, error, &diagnostic))
+    { ImportError(error, diagnostic); return false; }
+    return true;
+}
+void VerilogFrame::ApplyToCanvas()
+{
+    auto* canvas = m_canvas.get(); if (!canvas || m_task.valid()) return;
+    const auto revision = canvas->GetDocumentRevision(), identity = canvas->GetDocumentIdentity(), generation = m_generation;
+    wxString error; VerilogWorkspace::Diagnostic diagnostic; std::vector<VerilogImport::Module> modules;
+    if (!VerilogImport::ListModules(CanvasSources(), modules, error, &diagnostic)) { ImportError(error, diagnostic); return; }
+    wxString top = modules[0].name;
+    if (modules.size() > 1)
+    {
+        wxArrayString names; int preferred = 0;
+        for (std::size_t i = 0; i < modules.size(); ++i) { names.Add(modules[i].name); if (modules[i].name == m_top->GetValue()) preferred = static_cast<int>(i); }
+        wxSingleChoiceDialog choose(this, wxS("选择要转换到画布的设计模块。\n请选实际组合逻辑，不要选 Testbench。"), wxS("选择画布顶层模块"), names);
+        choose.SetSelection(preferred); if (choose.ShowModal() != wxID_OK) return; top = choose.GetStringSelection();
+    }
+    VerilogImport::Result converted;
+    { wxBusyCursor busy; if (!PrepareCanvas(top, converted, error)) return; }
+    const auto baseline = canvas->ExportDocument();
+    wxString message = wxS("模块：") + top + wxString::Format(wxS("\n转换结果：%zu 个元件、%zu 条连线。\n当前画布：%zu 个元件、%zu 条连线。\n\n"),
+        converted.document.components.size(), converted.document.wires.size(), baseline.components.size(), baseline.wires.size());
+    const auto binding = m_canvasBindings.find(top);
+    const bool linked = binding != m_canvasBindings.end() && binding->second.identity == identity;
+    message += linked ? wxS("将按代码更新当前电路，保留可对应的元件位置和已有标注。") : wxS("将用所选模块替换当前画布的电路和标注。");
+    if (linked && binding->second.revision != revision) message += wxS("\n画布在上次同步后有过修改；代码将决定此次的元件与连接关系。");
+    message += wxS("\n确认后更新；可在主窗口按 Ctrl+Z 撤销。代码文件与画布分别保存。");
+    wxMessageDialog confirm(this, message, wxS("应用 Verilog 到画布"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
+    confirm.SetYesNoLabels(wxS("应用到画布"), wxS("取消")); if (confirm.ShowModal() != wxID_YES) return;
+    canvas = m_canvas.get();
+    if (!canvas || canvas->GetDocumentIdentity() != identity || canvas->GetDocumentRevision() != revision || m_generation != generation)
+    { Report(wxS("代码或画布在确认期间已经更改，请重新应用。")); return; }
+    if (!canvas->ApplyAssistantDocument(converted.document, revision, error))
+    { Report(wxS("未更新画布：") + error); return; }
+    m_canvasBindings.clear();
+    m_canvasBindings[top] = {std::move(converted.link), identity, canvas->GetDocumentRevision()};
+    Report(wxS("已应用模块 ") + top + wxString::Format(wxS("：%zu 个元件、%zu 条连线。主画布支持 Ctrl+Z 撤销，请分别保存代码和画布。"),
+        converted.document.components.size(), converted.document.wires.size()));
+    if (auto* owner = dynamic_cast<wxTopLevelWindow*>(wxGetTopLevelParent(canvas))) owner->Raise();
 }
 
 void VerilogFrame::ConfigureTools()
@@ -358,10 +454,12 @@ void VerilogFrame::UpdateActions()
     m_wave->Enable(!busy && !m_lastResult.vcdPath.empty()); m_top->Enable(!busy); m_scope->Enable(!busy); m_timeout->Enable(!busy);
     for (int id : {IdCheck, IdRun, IdTools}) GetMenuBar()->Enable(id, !busy);
     GetMenuBar()->Enable(IdStop, busy); GetMenuBar()->Enable(IdSaveWave, !busy && !m_lastResult.vcdPath.empty());
+    m_applyCanvas->Enable(!busy && m_canvas.get()); GetMenuBar()->Enable(IdApplyCanvas, !busy && m_canvas.get());
 }
 void VerilogFrame::Report(const wxString& text)
 {
     m_output->ChangeValue(text.length() <= 262144 ? text : text.Left(240000) + wxS("\n…中间输出已省略…\n") + text.Right(16000));
+    static_cast<wxNotebook*>(m_output->GetParent())->SetSelection(0);
 }
 void VerilogFrame::JumpToDiagnostic(long row)
 {

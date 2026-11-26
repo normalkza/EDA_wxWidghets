@@ -23,6 +23,7 @@
     <ClCompile Include="wx_demo\AiSession.cpp" />
     <ClCompile Include="wx_demo\OfflineAssistant.cpp" />
     <ClCompile Include="wx_demo\VerilogWorkspace.cpp" />
+    <ClCompile Include="wx_demo\VerilogToCircuit.cpp" />
     <ClCompile Include="wx_demo\VerilogRunner.cpp" />
     <ClCompile Include="wx_demo\VerilogFrame.cpp" />
     <ClCompile Include="wx_demo\AiCircuitPatch.cpp" />
@@ -32,6 +33,7 @@
     <ClCompile Include="wx_demo\PetWebView.cpp" />
     <ClCompile Include="wx_demo\AiAssistantDialog.cpp" />
     <ClCompile Include="wx_demo\AiCircuitExecutor.cpp" />
+    <ClCompile Include="wx_demo\AdderLayout.cpp" />
     <ClCompile Include="wx_demo\Canvas.cpp" />
     <ClCompile Include="wx_demo\CanvasTiming.cpp" />
     <ClCompile Include="wx_demo\CanvasWiring.cpp" />
@@ -78,6 +80,7 @@
     <ClInclude Include="wx_demo\AiSession.h" />
     <ClInclude Include="wx_demo\OfflineAssistant.h" />
     <ClInclude Include="wx_demo\VerilogWorkspace.h" />
+    <ClInclude Include="wx_demo\VerilogToCircuit.h" />
     <ClInclude Include="wx_demo\VerilogRunner.h" />
     <ClInclude Include="wx_demo\VerilogFrame.h" />
     <ClInclude Include="wx_demo\AiWorkspace.h" />
@@ -86,6 +89,7 @@
     <ClInclude Include="wx_demo\PetWebView.h" />
     <ClInclude Include="wx_demo\AiAssistantDialog.h" />
     <ClInclude Include="wx_demo\AiCircuitExecutor.h" />
+    <ClInclude Include="wx_demo\AdderLayout.h" />
     <ClInclude Include="wx_demo\Canvas.h" />
     <ClInclude Include="wx_demo\GedaNetlistExporter.h" />
     <ClInclude Include="wx_demo\KiCadNetlistExporter.h" />

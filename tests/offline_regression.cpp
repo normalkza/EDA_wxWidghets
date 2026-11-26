@@ -1,4 +1,4 @@
-#include <wx/wx.h>
+﻿#include <wx/wx.h>
 #include <wx/choice.h>
 #include <wx/evtloop.h>
 #include <wx/gauge.h>
@@ -12,8 +12,13 @@
 #include "Canvas.h"
 #include "CircuitValidation.h"
 #include "OfflineAssistant.h"
+#include <wx/base64.h>
+#include <wx/file.h>
+#include <wx/stdpaths.h>
+#include <wx/filename.h>
 #include "SimulationSnapshot.h"
 #include "StartupDialog.h"
+#include "adder_layout_regression.h"
 
 class OfflineTestApp final : public wxApp { public: bool OnInit() override { return true; } };
 wxIMPLEMENT_APP_NO_MAIN(OfflineTestApp);
@@ -92,10 +97,34 @@ void CheckAdder(const wxString& name, int inputs)
         Require(snapshot.GetValue(outputIds[0], PinType::Input, 0) == ((sum & 1) ? LogicValue::High : LogicValue::Low), "all sum truth-table rows");
         Require(snapshot.GetValue(outputIds[1], PinType::Input, 0) == ((sum >= 2) ? LogicValue::High : LogicValue::Low), "all carry truth-table rows");
     }
-    Require(result.document.texts.size() == inputs + 2, "persistent port labels included");
+    Require(result.document.texts.size() == result.document.components.size(), "persistent labels cover all adder components");
+    adder_layout_regression::Geometry(result.document,wxSize(1200,800),inputs==2?0:1);
+    adder_layout_regression::OnlinePatch(result.document);
+    {
+        auto preview=std::make_unique<wxFrame>(nullptr,wxID_ANY,"Adder preview");preview->SetClientSize(1200,800);
+        auto* canvas=new Canvas(preview.get());canvas->SetSize(1200,800);preview->Show();
+        Require(canvas->ImportDocument(result.document,error),"preview imports generated adder");
+        const auto reloaded=canvas->ExportDocument();
+        for(std::size_t i=0;i<result.document.wires.size();++i)
+        {
+            if(reloaded.wires[i].route!=result.document.wires[i].route)
+            {
+                std::cerr<<"route "<<i<<" expected: ";for(auto p:result.document.wires[i].route)std::cerr<<p.x<<","<<p.y<<" ";
+                std::cerr<<" actual: ";for(auto p:reloaded.wires[i].route)std::cerr<<p.x<<","<<p.y<<" ";std::cerr<<std::endl;
+            }
+            Require(reloaded.wires[i].route==result.document.wires[i].route,"native canvas retains exact generated route endpoints and geometry");
+        }
+        AiWorkspaceContext context;Require(canvas->CaptureAssistantContext(context,error,true),"preview captures actual canvas renderer");
+        const auto data=wxBase64Decode(context.imageBase64);wxString suffix;
+        if(!wxGetEnv("WX_ADDER_PREVIEW_SUFFIX",&suffix))suffix="after";
+        const auto file=wxFileName(wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath(),
+            wxString(inputs==2?"half-adder-":"full-adder-")+suffix+".png").GetFullPath();
+        wxFile output(file,wxFile::write);Require(output.IsOpened()&&output.Write(data.GetData(),data.GetDataLen())==data.GetDataLen(),"native adder preview saved");
+    }
     auto scrambled = result.document;
     for (auto& part : scrambled.components) { part.x += 160; part.y += 80; }
     const auto arranged = OfflineAssistant::Plan(scrambled, wxSize(1200, 800), wxS("整理当前布局"), true);
+    if (arranged.kind != OfflineAssistant::Result::Kind::Edit) std::cerr << arranged.text.ToStdString(wxConvUTF8) << std::endl;
     Require(arranged.kind == OfflineAssistant::Result::Kind::Edit && arranged.document.components.size() == scrambled.components.size() &&
         arranged.document.wires.size() == scrambled.wires.size(), "layout edits existing circuit without duplication");
     for (std::size_t i = 0; i < scrambled.components.size(); ++i)
@@ -107,6 +136,9 @@ void CheckAdder(const wxString& name, int inputs)
         for (std::size_t b = 0; b < a; ++b)
             Require(!bounds.Intersects(AiCircuitExecutor::ComponentBounds(arranged.document.components[b])), "offline arranged components do not overlap");
     }
+    adder_layout_regression::Geometry(arranged.document,wxSize(1200,800),inputs==2?0:1);
+    const auto compact=OfflineAssistant::Plan(empty,wxSize(inputs==2?700:900,inputs==2?500:640),wxS("新建")+name,true);
+    Require(compact.kind==OfflineAssistant::Result::Kind::Edit,"adder uses a smaller spacious profile when viewport is constrained");
     const auto labels = OfflineAssistant::Plan(result.document, wxSize(1200, 800), wxS("标注输入输出"), true);
     Require(labels.kind == OfflineAssistant::Result::Kind::Answer, "repeat labeling retains existing labels");
 }

@@ -274,6 +274,7 @@ void Canvas::ResetDocument()
 
 void Canvas::ClearDocument()
 {
+    ++m_documentIdentity;
     ResetDocument();
     m_formatVersion = CircuitFile::CurrentVersion;
     m_simulationConfig = SimulationConfig{};
@@ -285,7 +286,9 @@ void Canvas::ClearDocument()
 
 bool Canvas::ImportDocument(const CircuitDocument& document, wxString& error)
 {
-    return ReplaceDocument(document, error, true);
+    if (!ReplaceDocument(document, error, true)) return false;
+    ++m_documentIdentity;
+    return true;
 }
 
 bool Canvas::ShowTutorialFrame(const CircuitDocument& document, wxString& error)

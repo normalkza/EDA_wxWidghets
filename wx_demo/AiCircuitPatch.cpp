@@ -1,6 +1,7 @@
 #include "AiCircuitExecutor.h"
 #include "CircuitValidation.h"
 #include "ComponentRegistry.h"
+#include "AdderLayout.h"
 #include <algorithm>
 #include <charconv>
 #include <climits>
@@ -190,6 +191,7 @@ bool AiCircuitExecutor::BuildPatchCandidate(const CircuitDocument& original, con
     staged.texts.clear(); for (const auto& text : texts) if (text.value) staged.texts.push_back(*text.value);
     staged.formatVersion = 3;
     if (!CircuitValidation::Validate(staged, error)) return false;
+    if (!AdderLayout::Improve(original, staged, available, error)) return false;
     const wxRect viewport(wxPoint(), available);
     std::vector<wxRect> bounds; bounds.reserve(staged.components.size());
     for (const auto& part : staged.components)
@@ -207,6 +209,16 @@ bool AiCircuitExecutor::BuildPatchCandidate(const CircuitDocument& original, con
         if (!text.value || !touchedTexts.contains(text.ref)) continue;
         if (available.x > 0 && available.y > 0 && !viewport.Contains(text.value->rect))
         { error = wxS("新增或调整的文本超出当前绘图区。"); return false; }
+    }
+    for (const auto& text : staged.texts)
+    {
+        const bool existing = std::any_of(original.texts.begin(), original.texts.end(), [&](const auto& old) {
+            return old.rect == text.rect && old.pointSize == text.pointSize && old.text == text.text;
+        });
+        if (existing) continue;
+        for (const auto& body : bounds)
+            if (wxRect(body).Inflate(6).Intersects(text.rect))
+            { error = wxS("新增或调整的标识与元件过近或重叠，请将标识放在元件外侧并留出至少 8 像素。"); return false; }
     }
     candidate = std::move(staged);
     return true;

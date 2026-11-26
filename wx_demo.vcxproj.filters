@@ -102,6 +102,9 @@
     <ClCompile Include="wx_demo\OfflineAssistant.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="wx_demo\VerilogToCircuit.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="wx_demo\VerilogWorkspace.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -125,6 +128,9 @@
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="wx_demo\AiAssistantDialog.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="wx_demo\AdderLayout.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="wx_demo\AiCircuitExecutor.cpp">
@@ -240,6 +246,9 @@
     <ClInclude Include="wx_demo\OfflineAssistant.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="wx_demo\VerilogToCircuit.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="wx_demo\VerilogWorkspace.h">
       <Filter>头文件</Filter>
     </ClInclude>
@@ -260,6 +269,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="wx_demo\AiAssistantDialog.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="wx_demo\AdderLayout.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="wx_demo\AiCircuitExecutor.h">

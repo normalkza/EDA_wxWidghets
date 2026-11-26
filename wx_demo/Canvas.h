@@ -61,6 +61,7 @@ public:
     std::unique_ptr<SimulationSnapshot> CreateSimulationSnapshot(wxString& error) const;
     bool ApplySimulationResult(const SimulationResult& result);
     std::uint64_t GetDocumentRevision() const { return m_documentRevision; }
+    std::uint64_t GetDocumentIdentity() const { return m_documentIdentity; }
     void DeselectAll();
     void SetGridVisible(bool visible);
     bool IsGridVisible() const { return m_gridVisible; }
@@ -206,6 +207,7 @@ private:
     bool m_wireDragMoved = false;
     Circuit m_circuit;
     std::uint64_t m_documentRevision = 1;
+    std::uint64_t m_documentIdentity = 1;
     int m_formatVersion = CircuitFile::CurrentVersion;
     SimulationConfig m_simulationConfig;
     std::function<void(const CircuitWireData&)> m_wireCreatedCallback;

@@ -398,7 +398,8 @@ MainFrame::~MainFrame()
 void MainFrame::OpenVerilog(bool fromCanvas)
 {
     if (m_aiClosePending) return;
-    if (!m_verilog.get()) m_verilog = new VerilogFrame(this);
+    if (m_tutorialManager) m_tutorialManager->CancelTutorial();
+    if (!m_verilog.get()) m_verilog = new VerilogFrame(this, m_canvas);
     if (fromCanvas)
     {
         wxString error;
