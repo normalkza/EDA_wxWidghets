@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "TutorialOverlay.h"
 #include <wx/dcbuffer.h>
 #include <wx/region.h>
@@ -43,7 +44,7 @@ TutorialOverlay::TutorialOverlay(wxWindow* parent)
     m_panel = new wxPanel(m_panelFrame.get(), wxID_ANY);
 
     m_panel->SetBackgroundColour(
-        wxColour(225, 239, 255)
+        Theme::Get(UiColor::TutorialBg)
     );
 
     auto* root = new wxBoxSizer(wxVERTICAL);
@@ -56,7 +57,7 @@ TutorialOverlay::TutorialOverlay(wxWindow* parent)
     );
 
     m_title->SetForegroundColour(
-        wxColour(25, 65, 130)
+        Theme::Get(UiColor::TutorialText)
     );
 
     m_title->SetFont(
@@ -71,7 +72,7 @@ TutorialOverlay::TutorialOverlay(wxWindow* parent)
     );
 
     m_message->SetForegroundColour(
-        wxColour(35, 55, 85)
+        Theme::Get(UiColor::TutorialBorder)
     );
 
     m_message->Wrap(330);
@@ -84,7 +85,7 @@ TutorialOverlay::TutorialOverlay(wxWindow* parent)
     );
 
     m_progress->SetForegroundColour(
-        wxColour(65, 90, 130)
+        Theme::Get(UiColor::TutorialSub)
     );
 
     root->Add(
@@ -420,7 +421,7 @@ void TutorialOverlay::OnPaint(wxPaintEvent&)
         hole.Inflate(6, 6);
 
         wxPen pen(
-            wxColour(255, 205, 40),
+            Theme::Get(UiColor::Spotlight),
             2,
             wxPENSTYLE_SHORT_DASH
         );
@@ -445,7 +446,7 @@ void TutorialOverlay::OnPaint(wxPaintEvent&)
         secondHole.Inflate(6, 6);
 
         wxPen pen(
-            wxColour(255, 205, 40),
+            Theme::Get(UiColor::Spotlight),
             2,
             wxPENSTYLE_SHORT_DASH
         );

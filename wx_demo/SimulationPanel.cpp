@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "SimulationPanel.h"
 #include "Canvas.h"
 #include "WaveformPanel.h"
@@ -17,11 +18,13 @@
 SimulationPanel::SimulationPanel(wxWindow* parent, Canvas* canvas)
     : wxPanel(parent, wxID_ANY), m_canvas(canvas), m_timer(this)
 {
-    SetBackgroundColour(wxColour(243, 246, 251));
+    Theme::BindBg(this, UiColor::WindowBg);
     auto* root = new wxBoxSizer(wxVERTICAL);
     auto* buttons = new wxWrapSizer(wxHORIZONTAL, wxREMOVE_LEADING_SPACES);
     auto button = [&](const wxString& text, auto action) {
         auto* control = new wxButton(this, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+        Theme::BindBg(control, UiColor::Surface);
+        Theme::BindFg(control, UiColor::Text);
         control->Bind(wxEVT_BUTTON, [action](wxCommandEvent&) { action(); });
         buttons->Add(control, 0, wxRIGHT | wxBOTTOM, FromDIP(4));
         return control;
@@ -39,15 +42,25 @@ SimulationPanel::SimulationPanel(wxWindow* parent, Canvas* canvas)
     button(wxT("分频示例"), [this] { if (m_exampleCallback) m_exampleCallback(); });
     root->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(8));
     auto* settings = new wxBoxSizer(wxHORIZONTAL);
-    settings->Add(new wxStaticText(this, wxID_ANY, wxT("停止时间 (ns)")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+    auto label = [this](const wxString& text) {
+        auto* control = new wxStaticText(this, wxID_ANY, text);
+        Theme::BindFg(control, UiColor::Text);
+        return control;
+    };
+    settings->Add(label(wxT("停止时间 (ns)")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
     m_stopTime = new wxTextCtrl(this, wxID_ANY, "1000", wxDefaultPosition, FromDIP(wxSize(105, -1)), wxTE_PROCESS_ENTER);
+    Theme::BindBg(m_stopTime, UiColor::Surface);
+    Theme::BindFg(m_stopTime, UiColor::Text);
     settings->Add(m_stopTime, 0, wxRIGHT, FromDIP(12));
-    settings->Add(new wxStaticText(this, wxID_ANY, wxT("周期步进时钟")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+    settings->Add(label(wxT("周期步进时钟")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
     m_clock = new wxChoice(this, wxID_ANY);
+    Theme::BindBg(m_clock, UiColor::Surface);
+    Theme::BindFg(m_clock, UiColor::Text);
     m_clock->SetMinSize(FromDIP(wxSize(125, -1)));
     m_clock->SetToolTip(wxT("选择用于“一个周期”步进的 CLOCK；未放置 CLOCK 时无可用选项。"));
     settings->Add(m_clock, 0, wxRIGHT, FromDIP(12));
     m_state = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
+    Theme::BindFg(m_state, UiColor::Text);
     settings->Add(m_state, 1, wxALIGN_CENTER_VERTICAL);
     root->Add(settings, 0, wxEXPAND | wxALL, FromDIP(8));
     m_waveform = new WaveformPanel(this);
@@ -327,6 +340,8 @@ void SimulationPanel::Configure()
 {
     Pause();
     wxDialog dialog(this, wxID_ANY, wxT("数字仿真限制"));
+    dialog.SetBackgroundColour(Theme::Get(UiColor::WindowBg));
+    dialog.SetForegroundColour(Theme::Get(UiColor::Text));
     auto config = m_canvas->ExportDocument().simulation;
     auto* root = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxFlexGridSizer(2, 10, 12);
@@ -336,13 +351,18 @@ void SimulationPanel::Configure()
         {wxT("最大波形样本总数"), config.maxTraceSamples}};
     for (const auto& [name, value] : rows)
     {
-        grid->Add(new wxStaticText(&dialog, wxID_ANY, name), 0, wxALIGN_CENTER_VERTICAL);
+        auto* nameText = new wxStaticText(&dialog, wxID_ANY, name);
+        nameText->SetForegroundColour(Theme::Get(UiColor::Text));
+        grid->Add(nameText, 0, wxALIGN_CENTER_VERTICAL);
         auto* input = new wxTextCtrl(&dialog, wxID_ANY, wxString::Format("%llu", static_cast<unsigned long long>(value)));
+        input->SetBackgroundColour(Theme::Get(UiColor::Surface));
+        input->SetForegroundColour(Theme::Get(UiColor::Text));
         grid->Add(input, 1, wxEXPAND); inputs.push_back(input);
     }
     root->Add(grid, 1, wxEXPAND | wxALL, FromDIP(20));
-    root->Add(new wxStaticText(&dialog, wxID_ANY, wxT("达到上限将中止并保留完整有效记录，不淘汰旧样本。")),
-        0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(20));
+    auto* hint = new wxStaticText(&dialog, wxID_ANY, wxT("达到上限将中止并保留完整有效记录，不淘汰旧样本。"));
+    hint->SetForegroundColour(Theme::Get(UiColor::Text));
+    root->Add(hint, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(20));
     root->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(12));
     dialog.SetSizerAndFit(root); dialog.CentreOnParent();
     dialog.Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {

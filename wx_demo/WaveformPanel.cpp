@@ -1,4 +1,5 @@
 #include "WaveformPanel.h"
+#include "Theme.h"
 
 #include <wx/button.h>
 #include <wx/control.h>
@@ -14,14 +15,15 @@
 
 namespace
 {
-    const wxColour Background(255, 255, 255);
-    const wxColour Header(243, 246, 251);
-    const wxColour Text(36, 50, 71);
-    const wxColour Secondary(100, 116, 139);
-    const wxColour Grid(229, 235, 244);
-    const wxColour Signal(22, 139, 88);
-    const wxColour CursorA(53, 120, 229);
-    const wxColour CursorB(203, 112, 30);
+    // Resolved on every paint so the timing view follows the active theme.
+    wxColour Background() { return Theme::Get(UiColor::WfBg); }
+    wxColour Header() { return Theme::Get(UiColor::WfHeader); }
+    wxColour Text() { return Theme::Get(UiColor::Text); }
+    wxColour Secondary() { return Theme::Get(UiColor::TextSecondary); }
+    wxColour Grid() { return Theme::Get(UiColor::WfGrid); }
+    wxColour Signal() { return Theme::Get(UiColor::WfSignal); }
+    wxColour CursorA() { return Theme::Get(UiColor::WfCursorA); }
+    wxColour CursorB() { return Theme::Get(UiColor::WfCursorB); }
     constexpr int ScrollRange = 1000000;
 
     wxString ExactTime(std::int64_t value)
@@ -52,19 +54,22 @@ namespace
 WaveformPanel::WaveformPanel(wxWindow* parent)
     : wxPanel(parent, wxID_ANY)
 {
-    SetBackgroundColour(Background);
-    SetForegroundColour(Text);
+    Theme::BindBg(this, UiColor::WfBg);
+    Theme::BindFg(this, UiColor::Text);
     SetFont(wxFont(wxFontInfo(9).FaceName(wxS("Microsoft YaHei UI"))));
     SetMinSize(FromDIP(wxSize(320, 170)));
 
     auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
     auto* title = new wxStaticText(this, wxID_ANY, wxS("数字时序波形"));
     title->SetFont(wxFont(wxFontInfo(10).FaceName(wxS("Microsoft YaHei UI")).Bold()));
+    Theme::BindFg(title, UiColor::Text);
     toolbar->Add(title, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(14));
     auto addButton = [this, toolbar](const wxString& label, const wxString& tooltip,
         const std::function<void()>& action) {
         auto* button = new wxButton(this, wxID_ANY, label, wxDefaultPosition,
             FromDIP(wxSize(52, 27)), wxBU_EXACTFIT);
+        Theme::BindBg(button, UiColor::Surface);
+        Theme::BindFg(button, UiColor::Text);
         button->SetToolTip(tooltip);
         button->Bind(wxEVT_BUTTON, [action](wxCommandEvent&) { action(); });
         toolbar->Add(button, 0, wxRIGHT, FromDIP(4));
@@ -77,12 +82,12 @@ WaveformPanel::WaveformPanel(wxWindow* parent)
     });
     toolbar->AddStretchSpacer();
     auto* hint = new wxStaticText(this, wxID_ANY, wxS("左键 A · 右键 B"));
-    hint->SetForegroundColour(Secondary);
+    Theme::BindFg(hint, UiColor::TextSecondary);
     toolbar->Add(hint, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
 
     m_plot = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
     m_plot->SetBackgroundStyle(wxBG_STYLE_PAINT);
-    m_plot->SetBackgroundColour(Background);
+    Theme::BindBg(m_plot, UiColor::WfBg);
     m_plot->SetMinSize(wxSize(0, FromDIP(84)));
     m_plot->SetToolTip(wxS("左键设置 A，右键设置 B；Ctrl + 滚轮缩放；Shift + 滚轮平移时间轴。"));
     m_plot->Bind(wxEVT_PAINT, &WaveformPanel::Paint, this);
@@ -118,7 +123,7 @@ WaveformPanel::WaveformPanel(wxWindow* parent)
 
     m_caption = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition,
         wxDefaultSize, wxST_ELLIPSIZE_END);
-    m_caption->SetForegroundColour(Secondary);
+    Theme::BindFg(m_caption, UiColor::TextSecondary);
     auto* body = new wxBoxSizer(wxHORIZONTAL);
     body->Add(m_plot, 1, wxEXPAND);
     body->Add(m_vertical, 0, wxEXPAND);
@@ -276,7 +281,7 @@ void WaveformPanel::OnMouse(wxMouseEvent& event)
 void WaveformPanel::Paint(wxPaintEvent&)
 {
     wxAutoBufferedPaintDC dc(m_plot);
-    dc.SetBackground(wxBrush(Background));
+    dc.SetBackground(wxBrush(Background()));
     dc.Clear();
     dc.SetFont(GetFont());
     const wxSize size = m_plot->GetClientSize();
@@ -285,17 +290,17 @@ void WaveformPanel::Paint(wxPaintEvent&)
     const int header = HeaderHeight();
     const int rowHeight = RowHeight();
     dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(wxBrush(Header));
+    dc.SetBrush(wxBrush(Header()));
     dc.DrawRectangle(0, 0, size.x, header);
-    dc.SetTextForeground(Secondary);
+    dc.SetTextForeground(Secondary());
     dc.DrawText(wxS("信号"), FromDIP(12), FromDIP(7));
     dc.DrawText(m_cursorA ? wxS("A 值") : wxS("当前"), left - FromDIP(42), FromDIP(7));
-    dc.SetPen(wxPen(Grid));
+    dc.SetPen(wxPen(Grid()));
     dc.DrawLine(left, 0, left, size.y);
     dc.DrawLine(0, header, size.x, header);
     if (m_traces.empty())
     {
-        dc.SetTextForeground(Secondary);
+        dc.SetTextForeground(Secondary());
         dc.DrawText(wxS("运行或步进仿真后显示波形；连接 PROBE 可命名观察信号。"),
             FromDIP(16), header + FromDIP(20));
         return;
@@ -313,9 +318,9 @@ void WaveformPanel::Paint(wxPaintEvent&)
         const long double time = firstTick + tick * step;
         if (time > visibleEnd) break;
         const int x = left + static_cast<int>((time - m_startNs) / m_nsPerPixel);
-        dc.SetPen(wxPen(Grid));
+        dc.SetPen(wxPen(Grid()));
         dc.DrawLine(x, header, x, size.y);
-        dc.SetTextForeground(Secondary);
+        dc.SetTextForeground(Secondary());
         dc.DrawText(TickLabel(time, step), x + FromDIP(3), FromDIP(7));
     }
     dc.DestroyClippingRegion();
@@ -330,20 +335,20 @@ void WaveformPanel::Paint(wxPaintEvent&)
         const int top = header + row * rowHeight;
         const int lowY = top + rowHeight - FromDIP(9);
         const int highY = top + FromDIP(9);
-        dc.SetPen(wxPen(Grid));
+        dc.SetPen(wxPen(Grid()));
         dc.DrawLine(0, top + rowHeight, size.x, top + rowHeight);
-        dc.SetTextForeground(Text);
+        dc.SetTextForeground(Text());
         const wxString name = wxString::FromUTF8(trace.name);
         dc.DrawText(wxControl::Ellipsize(name, dc, wxELLIPSIZE_END,
             std::max(1, left - FromDIP(62))), FromDIP(12), top + FromDIP(10));
         const auto value = ValueAt(trace, valueTime);
-        dc.SetTextForeground(value == LogicValue::High ? Signal : Secondary);
+        dc.SetTextForeground(value == LogicValue::High ? Signal() : Secondary());
         dc.DrawText(value ? (*value == LogicValue::High ? wxS("1") : wxS("0")) : wxS("—"),
             left - FromDIP(28), top + FromDIP(10));
         if (trace.samples.empty()) continue;
 
         dc.SetClippingRegion(left, header, width + 1, std::max(0, size.y - header));
-        dc.SetPen(wxPen(Signal, std::max(1, FromDIP(2))));
+        dc.SetPen(wxPen(Signal(), std::max(1, FromDIP(2))));
         const auto next = std::upper_bound(trace.samples.begin(), trace.samples.end(), m_startNs,
             [](long double time, const TraceSample& sample) { return time < sample.timeNs; });
         auto sample = next == trace.samples.begin() ? next : std::prev(next);
@@ -384,6 +389,6 @@ void WaveformPanel::Paint(wxPaintEvent&)
         dc.SetTextForeground(colour);
         dc.DrawText(label, x + FromDIP(4), header + FromDIP(2));
     };
-    drawCursor(m_cursorA, CursorA, wxS("A"));
-    drawCursor(m_cursorB, CursorB, wxS("B"));
+    drawCursor(m_cursorA, CursorA(), wxS("A"));
+    drawCursor(m_cursorB, CursorB(), wxS("B"));
 }

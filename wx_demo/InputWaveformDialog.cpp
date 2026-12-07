@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "InputWaveformDialog.h"
 #include "Canvas.h"
 #include <wx/button.h>
@@ -265,7 +266,7 @@ public:
         : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SUNKEN)
         , m_signals(signals), m_duration(duration), m_unit(unit)
     {
-        SetBackgroundColour(*wxWHITE);
+        Theme::BindBg(this, UiColor::Surface);
         // 使用 wxAutoBufferedPaintDC 自绘，必须声明由绘制处理器负责背景。
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         SetMinSize(FromDIP(wxSize(420, 220)));
@@ -321,8 +322,8 @@ private:
         const int effective = WaveformUi::EffectiveUnit(m_unit, m_duration);
 
         const long double step = TickStep(static_cast<long double>(FromDIP(120)) / width * m_duration);
-        dc.SetPen(wxPen(wxColour(229, 235, 244)));
-        dc.SetTextForeground(wxColour(100, 116, 139));
+        dc.SetPen(wxPen(Theme::Get(UiColor::GridMinor)));
+        dc.SetTextForeground(Theme::Get(UiColor::TextSecondary));
         for (long double tick = 0; tick <= static_cast<long double>(m_duration) + step / 2; tick += step)
         {
             const int x = XAtTime(ClampTime(tick, m_duration));
@@ -330,7 +331,7 @@ private:
             dc.DrawText(WaveformUi::FormatTime(ClampTime(tick, m_duration), effective, m_duration),
                 x + FromDIP(3), FromDIP(4));
         }
-        dc.SetPen(wxPen(wxColour(220, 228, 239)));
+        dc.SetPen(wxPen(Theme::Get(UiColor::Border)));
         dc.DrawLine(0, header, GetClientSize().x, header);
 
         for (std::size_t row = 0; row < m_signals.size(); ++row)
@@ -340,14 +341,14 @@ private:
             const int highY = top + FromDIP(12), lowY = top + rowH - FromDIP(14);
             if (static_cast<int>(row) == m_selectedRow)
             {
-                dc.SetBrush(wxBrush(wxColour(235, 243, 255)));
-                dc.SetPen(wxPen(wxColour(235, 243, 255)));
+                dc.SetBrush(wxBrush(Theme::Get(UiColor::AccentSoft)));
+                dc.SetPen(wxPen(Theme::Get(UiColor::AccentSoft)));
                 dc.DrawRectangle(0, top, GetClientSize().x, rowH);
             }
-            dc.SetPen(wxPen(wxColour(238, 242, 248)));
+            dc.SetPen(wxPen(Theme::Get(UiColor::WfAlt)));
             dc.DrawLine(left, top + rowH, GetClientSize().x, top + rowH);
             const wxString name = wxString::FromUTF8(signal.type) + wxS(" #") + std::to_wstring(signal.id);
-            dc.SetTextForeground(wxColour(36, 50, 71));
+            dc.SetTextForeground(Theme::Get(UiColor::Text));
             dc.DrawText(name, FromDIP(8), top + rowH / 2 - FromDIP(8));
 
             std::vector<std::int64_t> points{0};
@@ -355,7 +356,7 @@ private:
             points.push_back(m_duration);
             std::sort(points.begin(), points.end());
             points.erase(std::unique(points.begin(), points.end()), points.end());
-            dc.SetPen(wxPen(wxColour(22, 139, 88), 2));
+            dc.SetPen(wxPen(Theme::Get(UiColor::High), 2));
             for (std::size_t i = 0; i + 1 < points.size(); ++i)
             {
                 const bool level = WaveformUi::LevelAt(signal, points[i]);
@@ -367,13 +368,13 @@ private:
                     dc.DrawLine(XAtTime(points[i + 1]), y, XAtTime(points[i + 1]), next ? highY : lowY);
                 }
             }
-            dc.SetBrush(wxBrush(wxColour(22, 139, 88)));
-            dc.SetPen(wxPen(wxColour(22, 139, 88)));
+            dc.SetBrush(wxBrush(Theme::Get(UiColor::High)));
+            dc.SetPen(wxPen(Theme::Get(UiColor::High)));
             for (std::size_t i = 0; i < signal.edges.size(); ++i)
             {
                 const auto& edge = signal.edges[i];
                 const bool isDragged = static_cast<int>(row) == m_dragRow && static_cast<int>(i) == m_dragEdge;
-                dc.SetBrush(wxBrush(isDragged ? wxColour(203, 112, 30) : wxColour(53, 120, 229)));
+                dc.SetBrush(wxBrush(isDragged ? Theme::Get(UiColor::Warning) : Theme::Get(UiColor::Accent)));
                 dc.DrawCircle(XAtTime(edge.timeNs), edge.high ? highY : lowY, isDragged ? FromDIP(5) : FromDIP(4));
             }
         }

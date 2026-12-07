@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "AiAssistantDialog.h"
 #include "Canvas.h"
 #include "AiSession.h"
@@ -16,22 +17,22 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
           parent->FromDIP(wxSize(600, 520)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_canvas(&canvas)
 {
-    SetBackgroundColour(wxColour(243, 246, 251));
-    SetForegroundColour(wxColour(36, 50, 71));
+    Theme::BindBg(this, UiColor::WindowBg);
+    Theme::BindFg(this, UiColor::Text);
     SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
     SetMinSize(FromDIP(wxSize(410, 330)));
 
     m_history = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
         wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
     m_history->SetName(wxT("对话记录"));
-    m_history->SetBackgroundColour(*wxWHITE);
+    Theme::BindBg(m_history, UiColor::Surface);
     auto* label = new wxStaticText(this, wxID_ANY, wxT("需求"));
     m_question = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(-1, 78)),
         wxTE_MULTILINE | wxTE_WORDWRAP);
     m_question->SetName(wxT("需求"));
-    m_question->SetBackgroundColour(*wxWHITE);
+    Theme::BindBg(m_question, UiColor::Surface);
     m_status = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
-    m_status->SetForegroundColour(wxColour(100, 116, 139));
+    Theme::BindFg(m_status, UiColor::TextSecondary);
     m_guide = new wxButton(this, wxID_ANY, wxT("给步骤"));
     m_apply = new wxButton(this, wxID_ANY, wxT("直接完成"));
     m_cancel = new wxButton(this, wxID_ANY, wxT("取消请求"));

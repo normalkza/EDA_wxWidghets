@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "PcbFrame.h"
 #include "KiCadPcbImporter.h"
 #include <wx/checklst.h>
@@ -39,7 +40,7 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     : wxFrame(parent, wxID_ANY, wxT("KiCad PCB 工作区"), wxDefaultPosition, wxSize(1300, 860)), m_timer(this)
 {
     SetMinSize(FromDIP(wxSize(850, 600)));
-    SetBackgroundColour(wxColour(243, 246, 251));
+    Theme::BindBg(this, UiColor::WindowBg);
     SetFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI")));
     CreateStatusBar(2);
     int widths[]{-1, FromDIP(260)};

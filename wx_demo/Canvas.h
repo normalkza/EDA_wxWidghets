@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Theme.h"
 #include <wx/wx.h>
 #include <wx/dcbuffer.h>
 #include <wx/timer.h>
@@ -278,7 +279,7 @@ private:
     int m_gridSize = 20;
     bool m_gridVisible = true;
     bool m_snapEnabled = true;
-    wxColour m_gridColour = wxColour(220, 228, 239);
+    wxColour m_gridColour = Theme::Get(UiColor::GridMinor);
     wxBitmap m_gridBitmap;
 
     wxDECLARE_EVENT_TABLE();

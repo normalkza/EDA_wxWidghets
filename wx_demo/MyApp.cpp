@@ -3,10 +3,13 @@
 #include "MainFrame.h"
 #include "StartupDialog.h"
 #include "AiSession.h"
+#include "Theme.h"
 
 bool MyApp::OnInit()
 {
 	wxInitAllImageHandlers();
+	SetAppName(wxT("EDAWorkbench"));
+	Theme::Initialize();
 	SetExitOnFrameDelete(false);
 	{
 		StartupDialog login;

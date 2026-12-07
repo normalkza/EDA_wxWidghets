@@ -1,4 +1,5 @@
 
+#include "Theme.h"
 #include "SelectionState.h" 
 #include "ToolBar.h"
 #include <wx/stdpaths.h>
@@ -33,6 +34,27 @@ namespace
         fn.SetFullName(file);
         return fn.GetFullPath();
     }
+
+    // The monochrome PNG icons are black strokes on white. Recolour the
+    // strokes with the active theme's text colour and make the white paper
+    // transparent, so the icon stays legible on both light and dark bars.
+    wxImage TintMonoIcon(wxImage image, const wxColour& ink)
+    {
+        if (!image.HasAlpha()) image.InitAlpha();
+        const int w = image.GetWidth();
+        const int h = image.GetHeight();
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                const int lightness = (image.GetRed(x, y) + image.GetGreen(x, y) + image.GetBlue(x, y)) / 3;
+                image.SetRGB(x, y, ink.Red(), ink.Green(), ink.Blue());
+                image.SetAlpha(x, y, static_cast<unsigned char>(255 - lightness));
+            }
+        }
+        return image;
+    }
+
 }
 
 wxBitmap CreatePortToolBitmap(const wxSize& size, bool input)
@@ -41,21 +63,22 @@ wxBitmap CreatePortToolBitmap(const wxSize& size, bool input)
     constexpr int scale = 3;
     const wxSize renderSize(std::max(1, size.x) * scale, std::max(1, size.y) * scale);
     wxBitmap bitmap(renderSize);
+    const wxColour paper = Theme::Get(UiColor::Surface);
     {
         wxMemoryDC dc(bitmap);
-        dc.SetBackground(*wxWHITE_BRUSH);
+        dc.SetBackground(wxBrush(paper));
         dc.Clear();
         const int side = std::max(8, std::min(renderSize.x, renderSize.y) * 3 / 4);
         const int left = (renderSize.x - side) / 2;
         const int top = (renderSize.y - side) / 2;
-        const wxColour terminal = input ? wxColour(225, 92, 99) : wxColour(53, 120, 229);
+        const wxColour terminal = input ? Theme::Get(UiColor::InputPin) : Theme::Get(UiColor::OutputPin);
         dc.SetPen(wxPen(terminal, std::max(2, side / 20)));
-        dc.SetBrush(*wxWHITE_BRUSH);
+        dc.SetBrush(wxBrush(paper));
         if (input)
             dc.DrawRoundedRectangle(left, top, side, side, std::max(3, side * 6 / 40));
         else
             dc.DrawCircle(left + side / 2, top + side / 2, side / 2);
-        dc.SetTextForeground(wxColour(36, 50, 71));
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
         dc.SetFont(wxFont(wxFontInfo(wxSize(0, side * 19 / 40))
             .FaceName(wxT("Microsoft YaHei UI")).Bold()));
         dc.DrawLabel(wxT("0"), wxRect(left, top, side, side), wxALIGN_CENTER);
@@ -68,59 +91,38 @@ wxBitmap CreatePortToolBitmap(const wxSize& size, bool input)
     return wxBitmap(image);
 }
 
-// 同时保留原生按下状态和显式的粗边框，失去焦点后仍能识别当前工具。
+// wxMSW 原生工具栏的文字颜色不受 SetForegroundColour 控制，因此把标签
+// 直接画进位图：图标与文字都从 Theme 取色，切换主题时整批重建。
 class ActiveToolBar : public wxToolBar
 {
 public:
     explicit ActiveToolBar(wxFrame* frame)
         : wxToolBar(frame, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-            wxTB_HORIZONTAL | wxTB_FLAT | wxTB_TEXT | wxTB_NODIVIDER)
+            wxTB_HORIZONTAL | wxTB_FLAT | wxTB_NODIVIDER | wxBORDER_NONE)
     {
-        SetBackgroundColour(*wxWHITE);
-        SetForegroundColour(wxColour(36, 50, 71));
+        Theme::BindBg(this, UiColor::Surface);
+        Theme::BindFg(this, UiColor::Text);
         SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
-        SetToolBitmapSize(FromDIP(wxSize(32, 32)));
-        SetMargins(FromDIP(10), FromDIP(7));
-        SetToolPacking(FromDIP(4));
-        SetToolSeparation(FromDIP(12));
+        SetToolBitmapSize(FromDIP(wxSize(44, 50)));
+        SetMargins(FromDIP(6), FromDIP(4));
+        SetToolPacking(FromDIP(2));
+        SetToolSeparation(FromDIP(6));
+        Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) { RebuildIcons(); });
     }
 
     void AddChoice(int id, const wxString& label, const wxString& file,
         const wxString& type)
     {
-        wxImage image;
-        const wxSize bitmapSize = GetToolBitmapSize();
-        const int iconSize = FromDIP(24);
-        const int inset = (bitmapSize.x - iconSize) / 2;
-        const bool port = type == "INPUT" || type == "OUTPUT";
-        const bool loaded = port || image.LoadFile(ResPath(file), wxBITMAP_TYPE_PNG);
-        if (port) image = CreatePortToolBitmap(wxSize(iconSize, iconSize), type == "INPUT").ConvertToImage();
-        else if (loaded) image.Rescale(iconSize, iconSize, wxIMAGE_QUALITY_HIGH);
-        wxBitmap normal(bitmapSize);
-        {
-            wxMemoryDC dc(normal);
-            dc.SetBackground(wxBrush(GetBackgroundColour()));
-            dc.Clear();
-            if (loaded) dc.DrawBitmap(wxBitmap(image), inset, inset, true);
-        }
-        wxBitmap active(bitmapSize);
-        {
-            wxMemoryDC dc(active);
-            dc.SetBackground(wxBrush(GetBackgroundColour()));
-            dc.Clear();
-            dc.SetPen(wxPen(wxColour(53, 120, 229), FromDIP(2)));
-            dc.SetBrush(wxBrush(wxColour(235, 243, 255)));
-            const int border = FromDIP(2);
-            dc.DrawRoundedRectangle(border, border,
-                bitmapSize.x - border * 2, bitmapSize.y - border * 2, FromDIP(5));
-            if (loaded) dc.DrawBitmap(wxBitmap(image), inset, inset, true);
-        }
-        AddCheckTool(id, label, normal, wxNullBitmap, label);
-        m_choices.push_back({id, type, normal, active});
+        Choice choice{ id, label, file, type, wxNullBitmap, wxNullBitmap };
+        choice.normal = BuildBitmap(choice, false);
+        choice.active = BuildBitmap(choice, true);
+        AddCheckTool(id, label, choice.normal, wxNullBitmap, label);
+        m_choices.push_back(choice);
     }
 
     void SelectTool(const wxString& type)
     {
+        m_selectedType = type;
         for (const auto& choice : m_choices)
         {
             const bool selected = choice.type == type;
@@ -135,11 +137,68 @@ private:
     struct Choice
     {
         int id;
+        wxString label;
+        wxString file;
         wxString type;
         wxBitmap normal;
         wxBitmap active;
     };
+
+    wxBitmap BuildBitmap(const Choice& choice, bool active) const
+    {
+        const wxSize size = GetToolBitmapSize();
+        const int iconSize = FromDIP(24);
+        const int iconX = (size.x - iconSize) / 2;
+        const int iconY = FromDIP(2);
+        const bool port = choice.type == "INPUT" || choice.type == "OUTPUT";
+
+        wxImage icon;
+        if (port)
+            icon = CreatePortToolBitmap(wxSize(iconSize, iconSize),
+                choice.type == "INPUT").ConvertToImage();
+        else
+            icon.LoadFile(ResPath(choice.file), wxBITMAP_TYPE_PNG);
+        if (icon.IsOk())
+        {
+            icon.Rescale(iconSize, iconSize, wxIMAGE_QUALITY_HIGH);
+            if (!port) icon = TintMonoIcon(icon, Theme::Get(UiColor::Text));
+        }
+
+        wxBitmap bitmap(size);
+        {
+            wxMemoryDC dc(bitmap);
+            dc.SetBackground(wxBrush(active ? Theme::Get(UiColor::AccentSoft)
+                                            : Theme::Get(UiColor::Surface)));
+            dc.Clear();
+            if (active)
+            {
+                dc.SetPen(wxPen(Theme::Get(UiColor::Accent), FromDIP(2)));
+                dc.SetBrush(wxBrush(Theme::Get(UiColor::AccentSoft)));
+                const int border = FromDIP(2);
+                dc.DrawRoundedRectangle(border, border,
+                    size.x - border * 2, size.y - border * 2, FromDIP(5));
+            }
+            if (icon.IsOk()) dc.DrawBitmap(wxBitmap(icon), iconX, iconY, true);
+            dc.SetTextForeground(Theme::Get(UiColor::Text));
+            dc.SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
+            dc.DrawLabel(choice.label, wxRect(0, FromDIP(30), size.x, FromDIP(18)), wxALIGN_CENTER);
+        }
+        return bitmap;
+    }
+
+    void RebuildIcons()
+    {
+        for (auto& choice : m_choices)
+        {
+            choice.normal = BuildBitmap(choice, false);
+            choice.active = BuildBitmap(choice, true);
+            SetToolNormalBitmap(choice.id, choice.normal);
+        }
+        SelectTool(m_selectedType);
+    }
+
     std::vector<Choice> m_choices;
+    wxString m_selectedType;
 };
 
 void UpdateMainToolBarSelection(wxToolBar* toolbar, const wxString& type)
