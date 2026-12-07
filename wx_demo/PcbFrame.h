@@ -40,6 +40,7 @@ private:
     void OpenInKiCad();
     void SaveCopy();
     void PreviewRoute();
+    void PreviewAllRoutes();
     void ClearRoutePreview();
     void SaveRoutedCopy();
     bool WriteCopy(const wxString& path, wxString& error) const;
@@ -62,11 +63,12 @@ private:
     wxStaticText* m_summary = nullptr;
     wxCheckBox* m_autoRefresh = nullptr;
     wxButton *m_importButton = nullptr, *m_reloadButton = nullptr, *m_openButton = nullptr, *m_copyButton = nullptr;
-    wxButton *m_routeButton = nullptr, *m_saveRouteButton = nullptr, *m_clearRouteButton = nullptr;
+    wxButton *m_routeButton = nullptr, *m_routeAllButton = nullptr;
+    wxButton *m_saveRouteButton = nullptr, *m_clearRouteButton = nullptr;
     wxTimer m_timer;
     std::future<LoadResult> m_pending;
     std::shared_ptr<const PcbDocument> m_document;
-    std::optional<PcbRouteProposal> m_routePreview;
+    std::vector<PcbRouteProposal> m_routePreview;
     int m_selectedNet = 0;
     std::vector<std::string> m_layerNames;
     std::string m_loadedStamp;

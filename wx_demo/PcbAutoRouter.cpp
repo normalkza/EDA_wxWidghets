@@ -108,29 +108,14 @@ std::string Uuid()
 }
 }
 
-bool PcbAutoRouter::Propose(const PcbDocument& board, int net,
+static bool RoutePair(const PcbDocument& board, int net, const PcbPad& sourcePad,
+    const PcbPad& targetPad, const std::string& layer,
     PcbRouteProposal& proposal, std::string& error)
 {
     proposal = {}; error.clear();
-    if (net <= 0 || !board.nets.contains(net))
-    { error = "请选择有名称的网络。"; return false; }
-    std::vector<const PcbPad*> pads;
-    for (const auto& footprint : board.footprints)
-        for (const auto& pad : footprint.pads) if (pad.net == net) pads.push_back(&pad);
-    if (pads.size() != 2)
-    { error = "当前版本只处理恰有两个焊盘的网络。"; return false; }
-    for (const auto& track : board.tracks)
-        if (track.net == net) { error = "该网络已有走线，请先选择尚未布线的网络。"; return false; }
-    for (const auto& via : board.vias)
-        if (via.net == net) { error = "该网络已有过孔，请先选择尚未布线的网络。"; return false; }
     PcbBounds bounds;
     if (!BoardRectangle(board, bounds))
     { error = "自动布线目前需要单个矩形板框；复杂板框请在 KiCad 中布线。"; return false; }
-    std::string layer;
-    for (const auto& candidate : {std::string("F.Cu"), std::string("B.Cu")})
-        if (OnLayer(pads[0]->layers, candidate) && OnLayer(pads[1]->layers, candidate))
-        { layer = candidate; break; }
-    if (layer.empty()) { error = "两个焊盘没有共同的正面或背面铜层。"; return false; }
     for (const auto& zone : board.zones)
         if (OnLayer(zone.layers, layer))
         { error = "该铜层有覆铜或禁止区域，当前算法无法安全处理。"; return false; }
@@ -149,11 +134,11 @@ bool PcbAutoRouter::Propose(const PcbDocument& board, int net,
         const int y = std::clamp(static_cast<int>(std::lround((p.y - bounds.minY) / Grid)), 0, ny - 1);
         return y * nx + x;
     };
-    const int start = nearest(pads[0]->position), end = nearest(pads[1]->position);
+    const int start = nearest(sourcePad.position), end = nearest(targetPad.position);
     if (start == end) { error = "两个焊盘位置过近，无法生成网格路径。"; return false; }
     const auto point = [&](int node) { return position(node % nx, node / nx); };
-    if (!ClearSegment(board, pads[0]->position, point(start), net, layer, bounds, width) ||
-        !ClearSegment(board, point(end), pads[1]->position, net, layer, bounds, width))
+    if (!ClearSegment(board, sourcePad.position, point(start), net, layer, bounds, width) ||
+        !ClearSegment(board, point(end), targetPad.position, net, layer, bounds, width))
     { error = "焊盘入口不满足边缘或铜间距要求。"; return false; }
 
     const int states = nx * ny * 3;
@@ -189,9 +174,9 @@ bool PcbAutoRouter::Propose(const PcbDocument& board, int net,
         }
     }
     if (last < 0) { error = "没有找到满足间距的单层路径。"; return false; }
-    std::vector<PcbPoint> route{pads[1]->position};
+    std::vector<PcbPoint> route{targetPad.position};
     for (int state = last; state >= 0; state = parent[state]) route.push_back(point(state / 3));
-    route.push_back(pads[0]->position);
+    route.push_back(sourcePad.position);
     std::reverse(route.begin(), route.end());
     std::vector<PcbPoint> simple;
     for (const auto p : route)
@@ -209,11 +194,142 @@ bool PcbAutoRouter::Propose(const PcbDocument& board, int net,
     return true;
 }
 
+bool PcbAutoRouter::Propose(const PcbDocument& board, int net,
+    PcbRouteProposal& proposal, std::string& error)
+{
+    proposal = {};
+    std::vector<PcbRouteProposal> routes;
+    if (!ProposeNet(board, net, routes, error)) return false;
+    if (routes.size() != 1)
+    { error = "该网络需要多条路径，请使用多焊盘布线接口。"; return false; }
+    proposal = std::move(routes.front());
+    return true;
+}
+
+bool PcbAutoRouter::ProposeNet(const PcbDocument& board, int net,
+    std::vector<PcbRouteProposal>& routes, std::string& error)
+{
+    routes.clear(); error.clear();
+    if (net <= 0 || !board.nets.contains(net))
+    { error = "请选择有名称的网络。"; return false; }
+    std::vector<const PcbPad*> pads;
+    for (const auto& footprint : board.footprints)
+        for (const auto& pad : footprint.pads) if (pad.net == net) pads.push_back(&pad);
+    if (pads.size() < 2)
+    { error = "该网络需要至少两个焊盘。"; return false; }
+    if (pads.size() > 64)
+    { error = "该网络超过当前 64 个焊盘的处理上限。"; return false; }
+    for (const auto& track : board.tracks)
+        if (track.net == net) { error = "该网络已有走线，当前只处理尚未布线的网络。"; return false; }
+    for (const auto& via : board.vias)
+        if (via.net == net) { error = "该网络已有过孔，当前只处理尚未布线的网络。"; return false; }
+    std::vector<std::string> layers;
+    for (const auto& candidate : {std::string("F.Cu"), std::string("B.Cu")})
+        if (std::all_of(pads.begin(), pads.end(), [&](const PcbPad* pad) {
+            return OnLayer(pad->layers, candidate);
+        })) layers.push_back(candidate);
+    if (layers.empty())
+    { error = "所有焊盘需要共有的正面或背面铜层。"; return false; }
+
+    // Prim-style topology: each successful path joins one unconnected pad to
+    // the already connected set. Retry on the other common layer if needed.
+    for (const auto& layer : layers)
+    {
+        PcbDocument working = board;
+        std::vector<bool> connected(pads.size(), false);
+        connected[0] = true;
+        std::vector<PcbRouteProposal> candidateRoutes;
+        bool completed = true;
+        for (std::size_t joined = 1; joined < pads.size(); ++joined)
+        {
+            struct Pair { double distance; std::size_t from, to; };
+            std::vector<Pair> choices;
+            for (std::size_t from = 0; from < pads.size(); ++from)
+                if (connected[from])
+                    for (std::size_t to = 0; to < pads.size(); ++to)
+                        if (!connected[to]) choices.push_back({Distance(pads[from]->position, pads[to]->position), from, to});
+            std::sort(choices.begin(), choices.end(), [](const Pair& a, const Pair& b) {
+                if (a.distance != b.distance) return a.distance < b.distance;
+                return std::pair{a.from, a.to} < std::pair{b.from, b.to};
+            });
+            bool found = false;
+            std::string lastReason;
+            for (const auto choice : choices)
+            {
+                PcbRouteProposal route;
+                if (!RoutePair(working, net, *pads[choice.from], *pads[choice.to], layer, route, lastReason)) continue;
+                for (std::size_t i = 1; i < route.path.size(); ++i)
+                    working.tracks.push_back({route.path[i - 1], route.path[i], std::nullopt,
+                        route.width, route.layer, route.net});
+                candidateRoutes.push_back(std::move(route));
+                connected[choice.to] = true;
+                found = true;
+                break;
+            }
+            if (!found)
+            {
+                error = "无法把所有焊盘连通：" + (lastReason.empty() ? std::string("没有可用路径。") : lastReason);
+                completed = false;
+                break;
+            }
+        }
+        if (completed)
+        {
+            routes = std::move(candidateRoutes);
+            error.clear();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PcbAutoRouter::ProposeAll(const PcbDocument& board, PcbRouteBatch& batch, std::string& error)
+{
+    batch = {}; error.clear();
+    PcbDocument working = board;
+    std::size_t candidates = 0;
+    for (const auto& [net, name] : board.nets)
+    {
+        if (net <= 0) continue;
+        std::size_t pads = 0;
+        for (const auto& footprint : board.footprints)
+            for (const auto& pad : footprint.pads) if (pad.net == net) ++pads;
+        if (pads < 2) continue;
+        ++candidates;
+        std::vector<PcbRouteProposal> routes;
+        std::string reason;
+        if (!ProposeNet(working, net, routes, reason))
+        { batch.skipped.push_back({net, std::move(reason)}); continue; }
+        for (const auto& route : routes)
+        {
+            for (std::size_t i = 1; i < route.path.size(); ++i)
+                working.tracks.push_back({route.path[i - 1], route.path[i], std::nullopt,
+                    route.width, route.layer, route.net});
+            batch.routes.push_back(route);
+        }
+    }
+    if (batch.routes.empty())
+    {
+        error = candidates == 0 ? "板图没有至少两个焊盘的网络。" :
+            "没有网络能在当前单层规则下完成布线。";
+        return false;
+    }
+    return true;
+}
+
 bool PcbAutoRouter::AddToCopy(const PcbDocument& board, const PcbRouteProposal& proposal,
     std::string& source, std::string& error)
 {
+    return AddToCopy(board, std::vector<PcbRouteProposal>{proposal}, source, error);
+}
+
+bool PcbAutoRouter::AddToCopy(const PcbDocument& board,
+    const std::vector<PcbRouteProposal>& routes, std::string& source, std::string& error)
+{
     source.clear(); error.clear();
-    if (proposal.path.size() < 2 || !board.nets.contains(proposal.net))
+    if (routes.empty() || std::any_of(routes.begin(), routes.end(), [&](const PcbRouteProposal& route) {
+        return route.path.size() < 2 || !board.nets.contains(route.net);
+    }))
     { error = "没有可保存的布线结果。"; return false; }
     source = board.originalSource;
     const auto close = source.find_last_not_of(" \t\r\n");
@@ -221,6 +337,7 @@ bool PcbAutoRouter::AddToCopy(const PcbDocument& board, const PcbRouteProposal& 
     { error = "板图文件结尾无效。"; return false; }
     std::ostringstream added;
     added << std::fixed << std::setprecision(6);
+    for (const auto& proposal : routes)
     for (std::size_t i = 1; i < proposal.path.size(); ++i)
     {
         const auto a = proposal.path[i - 1], b = proposal.path[i];

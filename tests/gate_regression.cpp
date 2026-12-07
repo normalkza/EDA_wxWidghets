@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <utility>
 #include <iostream>
+#include <fstream>
+#include <cstdlib>
 #include <stdexcept>
 #include <optional>
 #include "Component.h"
@@ -659,13 +661,38 @@ static void TestPcbAutoRoute()
         actualReloaded.tracks.size() == actualRoute.path.size() - 1,
         "routed KiCad-generated fixture reimports");
 
+    wxFileName multiFixture(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() + wxFILE_SEP_PATH + wxT("..") +
+        wxFILE_SEP_PATH + wxT("examples") + wxFILE_SEP_PATH + wxT("autoroute_multi_validation.kicad_pcb"));
+    multiFixture.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+    PcbDocument multiActual;
+    Check(KiCadPcbImporter::Load(multiFixture.GetFullPath(), multiActual, actualError) &&
+        multiActual.footprints.size() == 6 && multiActual.tracks.empty(),
+        "KiCad-generated multi-network fixture imports");
+    PcbRouteBatch actualBatch;
+    Check(PcbAutoRouter::ProposeAll(multiActual, actualBatch, actualReason) &&
+        actualBatch.routes.size() == 3 && actualBatch.skipped.empty(),
+        "KiCad-generated board routes three pads and a second network");
+    Check(PcbAutoRouter::AddToCopy(multiActual, actualBatch.routes, actualCopy, actualReason) &&
+        KiCadPcbImporter::Parse(actualCopy, actualReloaded, actualError),
+        "KiCad-generated multi-network result reimports");
+    std::size_t actualSegments = 0;
+    for (const auto& route : actualBatch.routes) actualSegments += route.path.size() - 1;
+    Check(actualReloaded.tracks.size() == actualSegments,
+        "all proposed multi-network copper segments survive export");
+    if (const char* exportPath = std::getenv("WX_DEMO_ROUTE_EXPORT"))
+    {
+        std::ofstream output(exportPath, std::ios::binary);
+        output.write(actualCopy.data(), static_cast<std::streamsize>(actualCopy.size()));
+        Check(output.good(), "write optional routed board for KiCad DRC");
+    }
+
     PcbDocument board;
     board.version = 20211014;
-    board.nets = {{0, ""}, {1, "SIGNAL"}, {2, "BLOCK"}};
+    board.nets = {{0, ""}, {1, "SIGNAL"}, {2, "BLOCK"}, {3, "SECOND"}};
     board.originalSource = "(kicad_pcb (version 20211014) (generator wx_demo_test) "
         "(general (thickness 1.6)) (paper \"A4\") "
         "(layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user)) "
-        "(setup (pad_to_mask_clearance 0)) (net 0 \"\") (net 1 \"SIGNAL\") (net 2 \"BLOCK\") "
+        "(setup (pad_to_mask_clearance 0)) (net 0 \"\") (net 1 \"SIGNAL\") (net 2 \"BLOCK\") (net 3 \"SECOND\") "
         "(gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")))";
     PcbGraphic edge; edge.kind = PcbGraphicKind::Rect; edge.layer = "Edge.Cuts";
     edge.points = {{0, 0}, {20, 20}}; board.graphics.push_back(edge);
@@ -684,6 +711,44 @@ static void TestPcbAutoRoute()
     PcbDocument parsed; wxString parseError;
     Check(KiCadPcbImporter::Parse(source, parsed, parseError) &&
         parsed.tracks.size() == proposal.path.size() - 1, "routed PCB copy reimports with all segments");
+    board.footprints[0].pads[0].layers.push_back("B.Cu");
+    board.footprints[1].pads[0].layers.push_back("B.Cu");
+    PcbZone frontZone; frontZone.layers = {"F.Cu"}; board.zones.push_back(frontZone);
+    Check(PcbAutoRouter::Propose(board, 1, proposal, error) && proposal.layer == "B.Cu",
+        "router retries another common copper layer when front copper is unavailable");
+    board.zones.clear();
+    board.footprints[0].pads[0].layers = {"F.Cu"};
+    board.footprints[1].pads[0].layers = {"F.Cu"};
+
+    addPad(1, 3, 15);
+    addPad(3, 3, 3); addPad(3, 17, 3);
+    std::vector<PcbRouteProposal> multi;
+    Check(PcbAutoRouter::ProposeNet(board, 1, multi, error) && multi.size() == 2,
+        "three-pad net creates two connected paths");
+    Check(PcbAutoRouter::AddToCopy(board, multi, source, error) &&
+        KiCadPcbImporter::Parse(source, parsed, parseError), "multi-pad net exports and reimports");
+    PcbDocument sequential = board;
+    for (const auto& route : multi)
+        for (std::size_t i = 1; i < route.path.size(); ++i)
+            sequential.tracks.push_back({route.path[i - 1], route.path[i], std::nullopt,
+                route.width, route.layer, route.net});
+    std::vector<PcbRouteProposal> secondNet;
+    Check(PcbAutoRouter::ProposeNet(sequential, 3, secondNet, error) && secondNet.size() == 1,
+        "next selected network routes around the first network's new copper");
+    PcbRouteBatch batch;
+    Check(PcbAutoRouter::ProposeAll(board, batch, error) && batch.routes.size() == 3 &&
+        batch.skipped.empty(), "batch routes a three-pad net and a second network");
+    Check(PcbAutoRouter::AddToCopy(board, batch.routes, source, error) &&
+        KiCadPcbImporter::Parse(source, parsed, parseError), "multi-network board exports and reimports");
+    std::size_t expectedSegments = 0;
+    for (const auto& route : batch.routes) expectedSegments += route.path.size() - 1;
+    Check(parsed.tracks.size() == expectedSegments, "every batch route segment survives KiCad import");
+    board.nets[4] = "NO_COMMON_LAYER";
+    addPad(4, 5, 18); addPad(4, 15, 18);
+    board.footprints.back().pads[0].layers = {"B.Cu"};
+    Check(PcbAutoRouter::ProposeAll(board, batch, error) && batch.routes.size() == 3 &&
+        batch.skipped.size() == 1 && batch.skipped[0].first == 4,
+        "batch keeps successful networks and reports an unsupported one");
 }
 
 static void TestWireEditing(Canvas& canvas)

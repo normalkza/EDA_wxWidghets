@@ -2,10 +2,10 @@
 
 #include "PcbDocument.h"
 #include <string>
+#include <utility>
 #include <vector>
 
-// Conservative single-layer router for one unconnected two-pad net.
-// It refuses unsupported board geometry instead of emitting unchecked copper.
+// One same-layer connection between two pads of a net.
 struct PcbRouteProposal
 {
     int net = 0;
@@ -14,10 +14,22 @@ struct PcbRouteProposal
     std::vector<PcbPoint> path;
 };
 
+struct PcbRouteBatch
+{
+    std::vector<PcbRouteProposal> routes;
+    // Networks that could not be completed are omitted from routes entirely.
+    std::vector<std::pair<int, std::string>> skipped;
+};
+
 class PcbAutoRouter
 {
 public:
     static bool Propose(const PcbDocument& board, int net, PcbRouteProposal& proposal, std::string& error);
+    static bool ProposeNet(const PcbDocument& board, int net,
+        std::vector<PcbRouteProposal>& routes, std::string& error);
+    static bool ProposeAll(const PcbDocument& board, PcbRouteBatch& batch, std::string& error);
     static bool AddToCopy(const PcbDocument& board, const PcbRouteProposal& proposal,
+        std::string& source, std::string& error);
+    static bool AddToCopy(const PcbDocument& board, const std::vector<PcbRouteProposal>& routes,
         std::string& source, std::string& error);
 };
