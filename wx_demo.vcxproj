@@ -42,6 +42,7 @@
     <ClCompile Include="wx_demo\KiCadPcbImporter.cpp" />
     <ClCompile Include="wx_demo\MainFrame.cpp" />
     <ClCompile Include="wx_demo\PcbCanvas.cpp" />
+    <ClCompile Include="wx_demo\PcbAutoRouter.cpp" />
     <ClCompile Include="wx_demo\PcbFrame.cpp" />
     <ClCompile Include="wx_demo\DigitalSimulator.cpp" />
     <ClCompile Include="wx_demo\TraceRecorder.cpp" />
@@ -94,6 +95,7 @@
     <ClInclude Include="wx_demo\KiCadPcbImporter.h" />
     <ClInclude Include="wx_demo\PcbDocument.h" />
     <ClInclude Include="wx_demo\PcbCanvas.h" />
+    <ClInclude Include="wx_demo\PcbAutoRouter.h" />
     <ClInclude Include="wx_demo\PcbFrame.h" />
     <ClInclude Include="wx_demo\DigitalSimulator.h" />
     <ClInclude Include="wx_demo\TraceRecorder.h" />

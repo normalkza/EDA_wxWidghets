@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <queue>
 
 namespace
 {
@@ -133,6 +134,93 @@ Wire::Path Wire::Route(const wxPoint& output, const wxPoint& input, int gridSize
                     wxPoint(column, finish.y), finish });
             }
     return best;
+}
+
+Wire::Path Wire::RouteAround(const wxPoint& output, const wxPoint& input,
+    const std::vector<wxRect>& obstacles, int gridSize,
+    const wxPoint& outputDirection, const wxPoint& inputDirection)
+{
+    gridSize = std::max(1, gridSize);
+    const wxPoint out = Direction(outputDirection);
+    const wxPoint in = Direction(inputDirection, wxPoint(-1, 0));
+    const wxPoint start = output + out * gridSize;
+    const wxPoint finish = input + in * gridSize;
+    if (start == finish || obstacles.empty()) return Route(output, input, gridSize, out, in);
+
+    std::vector<int> xs{start.x, finish.x}, ys{start.y, finish.y};
+    const auto clear = [&](const wxPoint& a, const wxPoint& b) {
+        for (const auto& rect : obstacles)
+        {
+            if (a.y == b.y && a.y >= rect.GetTop() && a.y <= rect.GetBottom() &&
+                std::max(a.x, b.x) >= rect.GetLeft() && std::min(a.x, b.x) <= rect.GetRight()) return false;
+            if (a.x == b.x && a.x >= rect.GetLeft() && a.x <= rect.GetRight() &&
+                std::max(a.y, b.y) >= rect.GetTop() && std::min(a.y, b.y) <= rect.GetBottom()) return false;
+        }
+        return true;
+    };
+    if (!clear(output, start) || !clear(finish, input)) return Route(output, input, gridSize, out, in);
+    for (const auto& rect : obstacles)
+    {
+        xs.push_back(rect.GetLeft() - 1); xs.push_back(rect.GetRight() + 1);
+        ys.push_back(rect.GetTop() - 1); ys.push_back(rect.GetBottom() + 1);
+    }
+    const auto finishAxis = [gridSize](std::vector<int>& axis) {
+        const auto bounds = std::minmax_element(axis.begin(), axis.end());
+        const int low = *bounds.first, high = *bounds.second;
+        axis.push_back(low - gridSize * 2);
+        axis.push_back(high + gridSize * 2);
+        std::sort(axis.begin(), axis.end());
+        axis.erase(std::unique(axis.begin(), axis.end()), axis.end());
+    };
+    finishAxis(xs); finishAxis(ys);
+    const int width = static_cast<int>(xs.size()), height = static_cast<int>(ys.size());
+    if (static_cast<std::size_t>(width) * height > 40000) return Route(output, input, gridSize, out, in);
+    const auto index = [&](const wxPoint& p) {
+        const int x = static_cast<int>(std::lower_bound(xs.begin(), xs.end(), p.x) - xs.begin());
+        const int y = static_cast<int>(std::lower_bound(ys.begin(), ys.end(), p.y) - ys.begin());
+        return y * width + x;
+    };
+    const int begin = index(start), end = index(finish);
+    const int count = width * height * 3;
+    std::vector<int> distance(count, std::numeric_limits<int>::max()), previous(count, -1);
+    using Entry = std::pair<int, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+    distance[begin * 3] = 0;
+    queue.push({0, begin * 3});
+    int last = -1;
+    while (!queue.empty())
+    {
+        const auto [cost, state] = queue.top(); queue.pop();
+        if (cost != distance[state]) continue;
+        const int node = state / 3, x = node % width, y = node / width;
+        if (node == end) { last = state; break; }
+        const wxPoint here(xs[x], ys[y]);
+        for (const auto [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}})
+        {
+            const int nx = x + dx, ny = y + dy;
+            if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+            const wxPoint there(xs[nx], ys[ny]);
+            if (!clear(here, there)) continue;
+            const int direction = dx ? 1 : 2;
+            const int next = (ny * width + nx) * 3 + direction;
+            const int nextCost = cost + std::abs(there.x - here.x) + std::abs(there.y - here.y) +
+                (state % 3 && state % 3 != direction ? gridSize : 0);
+            if (nextCost >= distance[next]) continue;
+            distance[next] = nextCost; previous[next] = state; queue.push({nextCost, next});
+        }
+    }
+    if (last < 0) return Route(output, input, gridSize, out, in);
+    Path path{input};
+    for (int state = last; state >= 0; state = previous[state])
+    {
+        const int node = state / 3;
+        path.emplace_back(xs[node % width], ys[node / width]);
+    }
+    path.push_back(output);
+    std::reverse(path.begin(), path.end());
+    path = Simplify(path);
+    return path.size() <= 256 && Orthogonal(path) && MatchingDirections(path, out, in) ?
+        path : Route(output, input, gridSize, out, in);
 }
 
 Wire::Path Wire::Reanchor(const Path& path, const wxPoint& output, const wxPoint& input,

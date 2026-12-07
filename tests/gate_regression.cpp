@@ -36,6 +36,7 @@
 #include "pcb_import_regression.h"
 #include "pcb_workspace_regression.h"
 #include "pcb_view_regression.h"
+#include "PcbAutoRouter.h"
 #include "tutorial_merge_regression.h"
 
 class TestApp : public wxApp
@@ -470,7 +471,9 @@ static void TestWiring(Canvas& canvas)
     Check(a->outputs[0].value == LogicValue::Low && output->inputs[0].value == LogicValue::Low,
         "input click updates downstream result");
     const auto sourcePath = canvas.GetWirePath(canvas.m_circuit.GetConnections()[0]);
-    Check(canvas.HitTestWire(wxPoint(150, 100)) >= 0, "wire selectable");
+    const wxPoint onWire((sourcePath[0].x + sourcePath[1].x) / 2,
+        (sourcePath[0].y + sourcePath[1].y) / 2);
+    Check(canvas.HitTestWire(onWire) >= 0, "wire selectable");
     Check(Wire::HitTest(sourcePath, sourcePath[1]), "wire bend selectable");
     for (const auto& connection : canvas.m_circuit.GetConnections())
     {
@@ -616,6 +619,71 @@ static void TestWireGeometry()
     const auto moved = Wire::Reanchor(manual, wxPoint(100, 140), wxPoint(500, 160));
     checkPath(moved, wxPoint(100, 140), wxPoint(500, 160), wxPoint(1, 0), wxPoint(-1, 0));
     Check(Wire::HitTest(moved, wxPoint(300, 200), 0), "moving endpoints preserves manual middle line position");
+    const wxRect obstacle(270, 170, 80, 60);
+    const auto avoided = Wire::RouteAround({200, 200}, {500, 200}, {obstacle});
+    checkPath(avoided, {200, 200}, {500, 200}, {1, 0}, {-1, 0});
+    for (std::size_t i = 1; i < avoided.size(); ++i)
+    {
+        const auto a = avoided[i - 1], b = avoided[i];
+        Check(!(a.y == b.y && a.y >= obstacle.GetTop() && a.y <= obstacle.GetBottom() &&
+            std::max(a.x, b.x) >= obstacle.GetLeft() && std::min(a.x, b.x) <= obstacle.GetRight()) &&
+            !(a.x == b.x && a.x >= obstacle.GetLeft() && a.x <= obstacle.GetRight() &&
+            std::max(a.y, b.y) >= obstacle.GetTop() && std::min(a.y, b.y) <= obstacle.GetBottom()),
+            "automatic schematic wire avoids component body");
+    }
+}
+
+static void TestPcbAutoRoute()
+{
+    wxFileName fixture(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() + wxFILE_SEP_PATH + wxT("..") +
+        wxFILE_SEP_PATH + wxT("examples") + wxFILE_SEP_PATH + wxT("autoroute_validation.kicad_pcb"));
+    fixture.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+    PcbDocument actual;
+    wxString actualError;
+    Check(KiCadPcbImporter::Load(fixture.GetFullPath(), actual, actualError),
+        "KiCad-generated autoroute fixture imports");
+    Check(actual.footprints.size() == 3 && actual.tracks.empty(),
+        "autoroute fixture has three pads and no pre-existing tracks");
+    int signalNet = 0;
+    for (const auto& [id, name] : actual.nets) if (name == "AUTO_ROUTE") signalNet = id;
+    Check(signalNet > 0, "autoroute fixture signal is listed as a network");
+    PcbRouteProposal actualRoute;
+    std::string actualReason;
+    Check(PcbAutoRouter::Propose(actual, signalNet, actualRoute, actualReason),
+        "KiCad-generated fixture produces a route proposal");
+    std::string actualCopy;
+    Check(PcbAutoRouter::AddToCopy(actual, actualRoute, actualCopy, actualReason),
+        "KiCad-generated fixture serializes route");
+    PcbDocument actualReloaded;
+    Check(KiCadPcbImporter::Parse(actualCopy, actualReloaded, actualError) &&
+        actualReloaded.tracks.size() == actualRoute.path.size() - 1,
+        "routed KiCad-generated fixture reimports");
+
+    PcbDocument board;
+    board.version = 20211014;
+    board.nets = {{0, ""}, {1, "SIGNAL"}, {2, "BLOCK"}};
+    board.originalSource = "(kicad_pcb (version 20211014) (generator wx_demo_test) "
+        "(general (thickness 1.6)) (paper \"A4\") "
+        "(layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user)) "
+        "(setup (pad_to_mask_clearance 0)) (net 0 \"\") (net 1 \"SIGNAL\") (net 2 \"BLOCK\") "
+        "(gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")))";
+    PcbGraphic edge; edge.kind = PcbGraphicKind::Rect; edge.layer = "Edge.Cuts";
+    edge.points = {{0, 0}, {20, 20}}; board.graphics.push_back(edge);
+    auto addPad = [&](int net, double x, double y) {
+        PcbFootprint footprint;
+        PcbPad pad; pad.net = net; pad.position = {x, y}; pad.size = {1, 1}; pad.layers = {"F.Cu"};
+        footprint.pads.push_back(pad); board.footprints.push_back(footprint);
+    };
+    addPad(1, 3, 10); addPad(1, 17, 10); addPad(2, 10, 10);
+    PcbRouteProposal proposal; std::string error;
+    Check(PcbAutoRouter::Propose(board, 1, proposal, error), "two-pad PCB net routes around foreign pad");
+    Check(proposal.path.front() == PcbPoint{3, 10} && proposal.path.back() == PcbPoint{17, 10} &&
+        proposal.path.size() > 2, "PCB route connects pads and detours around obstacle");
+    std::string source;
+    Check(PcbAutoRouter::AddToCopy(board, proposal, source, error), "PCB route serializes to copy");
+    PcbDocument parsed; wxString parseError;
+    Check(KiCadPcbImporter::Parse(source, parsed, parseError) &&
+        parsed.tracks.size() == proposal.path.size() - 1, "routed PCB copy reimports with all segments");
 }
 
 static void TestWireEditing(Canvas& canvas)
@@ -735,6 +803,14 @@ int main(int argc, char** argv)
     int result = 0;
     try
     {
+        if (argc > 1 && std::string(argv[1]) == "--routing-only")
+        {
+            CanvasRegressionAccess::TestWireGeometry();
+            CanvasRegressionAccess::TestPcbAutoRoute();
+            std::cout << "PASS: schematic obstacle avoidance and PCB route/export round trip\n";
+            wxTheApp->OnExit(); wxEntryCleanup();
+            return 0;
+        }
         TestComponentRegistry();
         TestRegistryToolbox();
         RunTopologyRegression();
@@ -748,6 +824,7 @@ int main(int argc, char** argv)
         PcbImportRegression::Run();
         PcbWorkspaceRegressionAccess::Run();
         PcbViewRegressionAccess::Run();
+        CanvasRegressionAccess::TestPcbAutoRoute();
         auto frame = std::make_unique<wxFrame>(nullptr, wxID_ANY, "Regression", wxDefaultPosition, wxSize(1200, 800));
         MemoryClipboard clipboard;
         auto* canvas = new Canvas(frame.get(), &clipboard);

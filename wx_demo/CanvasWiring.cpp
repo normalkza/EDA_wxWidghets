@@ -77,8 +77,17 @@ Wire::Path Canvas::GetWirePath(const WireConnection& connection) const
 {
     const wxPoint output = GetPinPosition(connection.output), input = GetPinPosition(connection.input);
     const wxPoint outDirection = GetPinDirection(connection.output), inDirection = GetPinDirection(connection.input);
-    return connection.route.empty() ? Wire::Route(output, input, m_gridSize, outDirection, inDirection) :
-        Wire::Reanchor(connection.route, output, input, m_gridSize, outDirection, inDirection);
+    if (!connection.route.empty())
+        return Wire::Reanchor(connection.route, output, input, m_gridSize, outDirection, inDirection);
+    std::vector<wxRect> obstacles;
+    for (const auto& component : m_components)
+    {
+        if (component.comp == connection.output.component || component.comp == connection.input.component) continue;
+        wxRect bounds = GetComponentRect(component);
+        bounds.Inflate(FromDIP(6));
+        obstacles.push_back(bounds);
+    }
+    return Wire::RouteAround(output, input, obstacles, m_gridSize, outDirection, inDirection);
 }
 
 bool Canvas::RouteTutorialWire(CircuitWireData& wire) const
