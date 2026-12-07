@@ -33,6 +33,19 @@ wxString Joined(const std::vector<std::string>& layers)
     for (const auto& layer : layers) { if (!result.empty()) result += ", "; result += Utf8(layer); }
     return result;
 }
+std::size_t SegmentCount(const std::vector<PcbRouteProposal>& routes)
+{
+    std::size_t count = 0;
+    for (const auto& route : routes) count += route.path.size() - 1;
+    return count;
+}
+void AppendRoutes(PcbDocument& board, const std::vector<PcbRouteProposal>& routes)
+{
+    for (const auto& route : routes)
+        for (std::size_t i = 1; i < route.path.size(); ++i)
+            board.tracks.push_back({route.path[i - 1], route.path[i], std::nullopt,
+                route.width, route.layer, route.net});
+}
 }
 
 PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
@@ -57,6 +70,10 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     m_reloadButton = button(wxT("刷新源文件"), [this] { if (m_document) LoadBoard(m_document->sourcePath); });
     m_openButton = button(wxT("在 KiCad 中打开"), [this] { OpenInKiCad(); });
     m_copyButton = button(wxT("原样另存为…"), [this] { SaveCopy(); });
+    m_routeButton = button(wxT("为所选网络自动布线"), [this] { PreviewRoute(); });
+    m_routeAllButton = button(wxT("自动布线所有网络"), [this] { PreviewAllRoutes(); });
+    m_saveRouteButton = button(wxT("另存布线板图…"), [this] { SaveRoutedCopy(); });
+    m_clearRouteButton = button(wxT("清除布线预览"), [this] { ClearRoutePreview(); });
     button(wxT("适配全部"), [this] { m_canvas->Fit(); });
     button(wxT("＋"), [this] { m_canvas->Zoom(1.4); });
     button(wxT("－"), [this] { m_canvas->Zoom(1 / 1.4); });
@@ -107,7 +124,7 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     side->Add(notebook, 1, wxEXPAND);
     side->Add(new wxStaticText(sidebar, wxID_ANY, wxT("对象属性（毫米）")), 0, wxALL, FromDIP(8));
     m_inspector = new wxTextCtrl(sidebar, wxID_ANY,
-        wxT("单击焊盘、走线或过孔查看属性与所属网络。\n此工作区用于导入、查看和检查；板图编辑在 KiCad 中完成。"),
+        wxT("单击焊盘、走线或过孔查看属性与所属网络。\n可布线所选网络，或连续布线所有可处理网络；结果先预览，再另存板图。"),
         wxDefaultPosition, FromDIP(wxSize(-1, 185)), wxTE_MULTILINE | wxTE_READONLY);
     side->Add(m_inspector, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
     sidebar->SetSizer(side);
@@ -219,6 +236,7 @@ void PcbFrame::Commit(LoadResult result)
     }
     const bool sameSource = m_document && m_document->sourcePath.CmpNoCase(result.path) == 0;
     result.document.sourcePath = result.path;
+    m_routePreview.clear(); m_selectedNet = 0;
     m_document = std::make_shared<PcbDocument>(std::move(result.document));
     m_loadedStamp = result.stamp; m_failedStamp.clear(); m_candidateStamp.clear();
     m_canvas->SetDocument(m_document, sameSource);
@@ -231,7 +249,7 @@ void PcbFrame::Commit(LoadResult result)
     m_report->ChangeValue(wxT("源文件：") + m_document->sourcePath +
         wxString::Format(wxT("\n格式版本：%d\n\n"), m_document->version) +
         wxT("导入、另存快照均不修改 KiCad 源文件。联动读取已保存的文件；KiCad 中未保存的更改不会同步。\n") +
-        wxT("本工作区用于板图查看和检查，布线、封装编辑和 DRC 请在 KiCad 中完成。\n"));
+        wxT("可为多焊盘网络生成单层路径，也可连续布线多个网络；失败的网络会列在报告中。复杂板框、覆铜等情况请在 KiCad 中处理；导出后请运行 KiCad DRC。\n"));
     if (m_document->nets.size() > 5000 || m_document->footprints.size() > 5000)
         m_report->AppendText(wxT("\n网络/元件列表每次最多显示 5000 项，请使用搜索缩小范围；板图数据和绘制不受此列表上限影响。\n"));
     if (m_document->warnings.empty()) m_report->AppendText(wxT("\n没有导入警告。"));
@@ -250,6 +268,9 @@ void PcbFrame::SetLoading(bool loading)
     m_importButton->Enable(!loading);
     const bool ready = !loading && static_cast<bool>(m_document);
     m_reloadButton->Enable(ready); m_openButton->Enable(ready); m_copyButton->Enable(ready);
+    m_routeButton->Enable(ready); m_routeAllButton->Enable(ready);
+    m_saveRouteButton->Enable(ready && !m_routePreview.empty());
+    m_clearRouteButton->Enable(ready && !m_routePreview.empty());
 }
 
 void PcbFrame::ChooseBoard()
@@ -310,11 +331,102 @@ void PcbFrame::PopulateNets()
 void PcbFrame::SelectNet(int id)
 {
     if (!m_document) return;
+    m_selectedNet = id;
     // Net zero denotes independent unconnected pads, not one shared net.
     m_canvas->SetHighlightedNet(id == 0 ? std::nullopt : std::optional<int>(id));
     m_inspector->ChangeValue(wxT("网络：") + NetName(*m_document, id) +
         wxString::Format(wxT("\n网络编号：%d\n"), id) +
         (id == 0 ? wxT("0 代表未连接对象，不会作为共同网络高亮。") : wxT("同一网络的焊盘、走线和过孔已高亮。")));
+}
+
+void PcbFrame::PreviewRoute()
+{
+    if (!m_document) return;
+    const auto& current = m_routePreview.empty() ? m_document : m_canvas->GetDocument();
+    std::vector<PcbRouteProposal> routes;
+    std::string reason;
+    if (!PcbAutoRouter::ProposeNet(*current, m_selectedNet, routes, reason))
+    {
+        Report(wxT("未生成布线：") + Utf8(reason));
+        return;
+    }
+    auto preview = std::make_shared<PcbDocument>(*current);
+    AppendRoutes(*preview, routes);
+    const auto added = SegmentCount(routes);
+    m_routePreview.insert(m_routePreview.end(), routes.begin(), routes.end());
+    m_canvas->SetDocument(preview, true);
+    m_canvas->SetHighlightedNet(m_selectedNet);
+    SetLoading(false);
+    Report(wxString::Format(wxT("已预览网络 #%d：%llu 条连接路径、%llu 段走线；可继续选择其他网络或另存。"),
+        m_selectedNet, static_cast<unsigned long long>(routes.size()), static_cast<unsigned long long>(added)));
+}
+
+void PcbFrame::PreviewAllRoutes()
+{
+    if (!m_document) return;
+    const auto& current = m_routePreview.empty() ? m_document : m_canvas->GetDocument();
+    PcbRouteBatch batch;
+    std::string reason;
+    if (!PcbAutoRouter::ProposeAll(*current, batch, reason))
+    {
+        Report(wxT("未生成批量布线：") + Utf8(reason));
+        for (const auto& [net, skipped] : batch.skipped)
+            m_report->AppendText(wxString::Format(wxT("\n网络 #%d："), net) + Utf8(skipped));
+        return;
+    }
+    auto preview = std::make_shared<PcbDocument>(*current);
+    AppendRoutes(*preview, batch.routes);
+    const auto added = SegmentCount(batch.routes);
+    m_routePreview.insert(m_routePreview.end(), batch.routes.begin(), batch.routes.end());
+    m_canvas->SetDocument(preview, true);
+    m_canvas->SetHighlightedNet(std::nullopt);
+    SetLoading(false);
+    Report(wxString::Format(wxT("批量布线已预览：%llu 条连接路径、%llu 段走线；%llu 个网络未处理。"),
+        static_cast<unsigned long long>(batch.routes.size()), static_cast<unsigned long long>(added),
+        static_cast<unsigned long long>(batch.skipped.size())));
+    for (const auto& [net, skipped] : batch.skipped)
+        m_report->AppendText(wxString::Format(wxT("\n网络 #%d："), net) + Utf8(skipped));
+}
+
+void PcbFrame::ClearRoutePreview()
+{
+    if (!m_document || m_routePreview.empty()) return;
+    m_routePreview.clear();
+    m_canvas->SetDocument(m_document, true);
+    SetLoading(false);
+    Report(wxT("已清除自动布线预览。"));
+}
+
+void PcbFrame::SaveRoutedCopy()
+{
+    if (!m_document || m_routePreview.empty()) return;
+    const wxFileName source(m_document->sourcePath);
+    wxFileDialog dialog(this, wxT("另存自动布线板图"), source.GetPath(), source.GetName() + "_routed.kicad_pcb",
+        wxT("KiCad PCB 板图 (*.kicad_pcb)|*.kicad_pcb"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    if (dialog.ShowModal() != wxID_OK) return;
+    wxString path = dialog.GetPath();
+    if (!wxFileName(path).HasExt()) path += ".kicad_pcb";
+    wxFileName original(m_document->sourcePath), destination(path);
+    original.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+    destination.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+    std::error_code sameFileError;
+    if (original.GetFullPath().CmpNoCase(destination.GetFullPath()) == 0 ||
+        std::filesystem::equivalent(std::filesystem::path(original.GetFullPath().ToStdWstring()),
+            std::filesystem::path(destination.GetFullPath().ToStdWstring()), sameFileError))
+    { wxMessageBox(wxT("请选择新文件，不能覆盖导入的源板图。"), wxT("无法保存布线"), wxOK | wxICON_ERROR, this); return; }
+    std::string routed, reason;
+    if (!PcbAutoRouter::AddToCopy(*m_document, m_routePreview, routed, reason))
+    { wxMessageBox(Utf8(reason), wxT("无法保存布线"), wxOK | wxICON_ERROR, this); return; }
+    PcbDocument parsed;
+    wxString parseError;
+    if (!KiCadPcbImporter::Parse(routed, parsed, parseError) ||
+        parsed.tracks.size() != m_document->tracks.size() + SegmentCount(m_routePreview))
+    { wxMessageBox(wxT("生成的板图未通过重新导入检查：") + parseError,
+        wxT("无法保存布线"), wxOK | wxICON_ERROR, this); return; }
+    wxTempFile output(path);
+    if (!output.IsOpened() || !output.Write(routed.data(), routed.size()) || !output.Flush() || !output.Commit())
+    { wxMessageBox(wxT("写入板图失败，目标文件已保留。"), wxT("无法保存布线"), wxOK | wxICON_ERROR, this); return; }
+    Report(wxT("已保存自动布线板图：") + path + wxT("；请在 KiCad 中运行 DRC。"));
 }
 
 void PcbFrame::ShowSelection(const PcbSelection& selection)
