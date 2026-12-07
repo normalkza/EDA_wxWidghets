@@ -679,6 +679,32 @@ static void TestPcbAutoRoute()
     for (const auto& route : actualBatch.routes) actualSegments += route.path.size() - 1;
     Check(actualReloaded.tracks.size() == actualSegments,
         "all proposed multi-network copper segments survive export");
+
+    wxFileName classFixture(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() + wxFILE_SEP_PATH + wxT("..") +
+        wxFILE_SEP_PATH + wxT("examples") + wxFILE_SEP_PATH + wxT("autoroute_class_demo.kicad_pcb"));
+    classFixture.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+    PcbDocument classBoard;
+    Check(KiCadPcbImporter::Load(classFixture.GetFullPath(), classBoard, actualError),
+        "KiCad classroom board imports");
+    Check(classBoard.footprints.size() == 29 && classBoard.tracks.empty(),
+        "classroom board contains five nets and obstacle pads");
+    PcbRouteBatch classBatch;
+    Check(PcbAutoRouter::ProposeAll(classBoard, classBatch, actualReason),
+        "classroom board produces batch routes");
+    Check(classBatch.routes.size() == 11 && classBatch.skipped.empty(),
+        "all five classroom nets connect every pad");
+    std::string classCopy;
+    Check(PcbAutoRouter::AddToCopy(classBoard, classBatch.routes, classCopy, actualReason),
+        "classroom routed board serializes");
+    PcbDocument classReloaded;
+    Check(KiCadPcbImporter::Parse(classCopy, classReloaded, actualError),
+        "classroom routed board reimports");
+    if (const char* exportPath = std::getenv("WX_DEMO_CLASS_ROUTE_EXPORT"))
+    {
+        std::ofstream output(exportPath, std::ios::binary);
+        output.write(classCopy.data(), static_cast<std::streamsize>(classCopy.size()));
+        Check(output.good(), "write classroom route for KiCad DRC");
+    }
     if (const char* exportPath = std::getenv("WX_DEMO_ROUTE_EXPORT"))
     {
         std::ofstream output(exportPath, std::ios::binary);
