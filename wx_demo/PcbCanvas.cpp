@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "PcbCanvas.h"
 #include "PcbDocument.h"
 
@@ -490,7 +491,7 @@ void PcbCanvas::Draw(wxDC& buffer)
     const auto topLeft = ScreenToWorld({0, 0}), bottomRight = ScreenToWorld({size.x, size.y});
     const wxRect2DDouble viewport{topLeft.m_x, topLeft.m_y, bottomRight.m_x - topLeft.m_x, bottomRight.m_y - topLeft.m_y};
     const double step = std::pow(10., std::floor(std::log10(30 / m_scale)));
-    gc->SetPen(wxPen(wxColour(40, 49, 63), 1));
+    gc->SetPen(wxPen(Theme::Get(UiColor::PcbGrid), 1));
     for (int i = 0; i < 400; ++i)
     {
         const double x = (std::ceil(topLeft.m_x / step) + i) * step;
@@ -505,7 +506,7 @@ void PcbCanvas::Draw(wxDC& buffer)
     }
     if (!m_document)
     {
-        gc->SetFont(wxFont(wxFontInfo(12).FaceName(wxT("Microsoft YaHei UI"))), wxColour(190, 200, 216));
+        gc->SetFont(wxFont(wxFontInfo(12).FaceName(wxT("Microsoft YaHei UI"))), Theme::Get(UiColor::PcbText));
         gc->DrawText(wxT("导入 .kicad_pcb 后，在此查看 PCB 板图。"), FromDIP(28), FromDIP(32));
         return;
     }
@@ -540,11 +541,11 @@ void PcbCanvas::Draw(wxDC& buffer)
         gc->DrawPath(path);
     }
     gc->ResetClip();
-    gc->SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))), wxColour(169, 184, 204));
+    gc->SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))), Theme::Get(UiColor::PcbDim));
     const double barWorld = step * 2;
     const double barPixels = barWorld * m_scale;
     const double x = FromDIP(20), y = size.y - FromDIP(24);
-    gc->SetPen(wxPen(wxColour(169, 184, 204), 2));
+    gc->SetPen(wxPen(Theme::Get(UiColor::PcbDim), 2));
     gc->StrokeLine(x, y, x + barPixels, y); gc->StrokeLine(x, y - 4, x, y + 4); gc->StrokeLine(x + barPixels, y - 4, x + barPixels, y + 4);
     gc->DrawText(wxString::Format("%.5g mm", barWorld), x, y - FromDIP(22));
 }

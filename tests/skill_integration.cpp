@@ -4,9 +4,11 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <algorithm>
 #include "AiAssistantDialog.h"
 #include "AiSession.h"
 #include "Canvas.h"
+#include "Theme.h"
 
 class SkillIntegrationApp final : public wxApp { public: bool OnInit() override { return true; } };
 wxIMPLEMENT_APP_NO_MAIN(SkillIntegrationApp);
@@ -41,6 +43,19 @@ struct AiSkillRegressionAccess
     }
     static AiAssistantState State(const AiAssistantDialog& dialog) { return dialog.m_state; }
     static std::string History(const AiAssistantDialog& dialog) { return dialog.m_transcript.ToStdString(wxConvUTF8); }
+    static void CheckTheme(AiAssistantDialog& dialog)
+    {
+        const bool original = Theme::IsDark();
+        for (bool dark : {true, false})
+        {
+            Theme::SetDark(dark, false); wxTheApp->ProcessPendingEvents();
+            Require(dialog.m_history->GetForegroundColour() == Theme::Get(UiColor::Text) &&
+                dialog.m_question->GetForegroundColour() == Theme::Get(UiColor::Text), "assistant text remains readable after theme changes");
+            Require(dialog.m_history->GetBackgroundColour() == Theme::Get(UiColor::Surface) &&
+                dialog.m_mode->GetForegroundColour() == Theme::Get(UiColor::Text), "assistant controls track both theme palettes");
+        }
+        Theme::SetDark(original, false); wxTheApp->ProcessPendingEvents();
+    }
 };
 
 int main(int argc, char** argv)
@@ -77,6 +92,29 @@ int main(int argc, char** argv)
         Require(canvas->Undo() && canvas->ExportDocument().components[0].x == 180, "repair undo lost previous request");
         Require(canvas->Undo() && canvas->ExportDocument().components[0].x == 80 && canvas->ExportDocument().texts.empty() &&
             !canvas->CanUndo(), "one undo per request did not restore original state");
+        AiSkillRegressionAccess::CheckTheme(*dialog);
+        AiSkillRegressionAccess::Submit(*dialog, "skill-special-pins"); complete();
+        const auto special = canvas->ExportDocument();
+        const auto counter = std::find_if(special.components.begin(), special.components.end(), [](const auto& part) { return part.type == "COUNTER"; });
+        const auto comparator = std::find_if(special.components.begin(), special.components.end(), [](const auto& part) { return part.type == "COMPARATOR"; });
+        Require(counter != special.components.end() && counter->counterMax == 7 && counter->counterInitial == 2 && counter->fallingEdge,
+            "assistant creates and updates counter settings through the complete tool pipeline");
+        Require(comparator != special.components.end() && std::any_of(special.wires.begin(), special.wires.end(), [&](const auto& wire) {
+            return wire.sourceId == comparator->id && wire.sourcePin == 0 && wire.targetId == 7;
+        }), "comparator symbol pin reaches the actual canvas");
+        Require(AiCircuitExecutor::ComponentBounds(*counter).GetHeight() >= 210, "counter validation uses actual geometry");
+        AiCircuitPatch invalid; invalid.operations = {{"add_component", "n_counter", {{"type", "COUNTER"}, {"inputCount", "9"},
+            {"x", wxString::Format("%d", canvas->GetClientSize().x - 90)}, {"y", "180"}}, {}}};
+        CircuitDocument preserved = special;
+        Require(!AiCircuitExecutor::BuildPatchCandidate(special, invalid, preserved, error, canvas->GetClientSize()) &&
+            preserved.components.size() == special.components.size(), "counter extending outside the canvas is rejected atomically");
+        invalid.operations = {{"add_component", "n_wrong", {{"type", "COUNTER"}, {"inputCount", "4"}, {"x", "350"}, {"y", "450"}}, {}}};
+        Require(!AiCircuitExecutor::BuildPatchCandidate(special, invalid, preserved, error, canvas->GetClientSize()) &&
+            error.Contains("add_component") && error.Contains("inputCount") && error.Contains("9"), "wrong counter pin count gives an actionable add_component diagnostic");
+        invalid.operations[0].fields["type"] = "ADDER";
+        Require(!AiCircuitExecutor::BuildPatchCandidate(special, invalid, preserved, error, canvas->GetClientSize()) &&
+            error.Contains("ADDER") && error.Contains("XOR"), "unsupported adder primitive explains the supported construction");
+        Require(canvas->Undo() && canvas->ExportDocument().components.size() == 2 && !canvas->CanUndo(), "counter improvement rounds retain one grouped undo");
         AiSkillRegressionAccess::Submit(*dialog, "skill-stale");
         bool changed = false; auto began = std::chrono::steady_clock::now();
         Require(Until([&] {

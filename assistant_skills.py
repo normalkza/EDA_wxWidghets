@@ -24,7 +24,8 @@ def integer(value, minimum=-1000000, maximum=1000000):
 def attrs(node):
     result = dict(node.attrib)
     for name in ("x", "y", "width", "height", "inputCount", "rotation", "pointSize",
-                 "minInputs", "maxInputs", "grid", "clockPeriodNs", "clockHighNs", "clockStartNs"):
+                 "minInputs", "maxInputs", "grid", "clockPeriodNs", "clockHighNs", "clockStartNs",
+                 "counterMax", "counterInitial"):
         if name in result:
             result[name] = integer(result[name], -1000000, 10**15 if name.startswith("clock") else 1000000)
     return result
@@ -133,7 +134,7 @@ def make_payload(mode, question, model, context):
 
 
 COMMON_COMPONENT = {"x", "y", "inputCount", "rotation", "high", "clockPeriodNs", "clockHighNs",
-                    "clockStartNs", "probeLabel", "fallingEdge"}
+                    "clockStartNs", "probeLabel", "fallingEdge", "counterMax", "counterInitial"}
 TEXT = {"x", "y", "width", "height", "pointSize", "text"}
 RULES = {
     "add_component": (COMMON_COMPONENT | {"type"}, {"type", "x", "y", "inputCount"}),
@@ -191,13 +192,21 @@ def parse_patch(arguments, decode_json, secret):
                 elif key in ("type", "from", "to", "outPin", "inPin", "text", "probeLabel"):
                     if not isinstance(value, str) or len(value) > (4096 if key == "text" else 128):
                         raise ValueError
-                    if key not in ("text", "probeLabel") and not REFERENCE.fullmatch(value):
+                    if key in ("type", "from", "to") and not REFERENCE.fullmatch(value):
+                        raise ValueError
+                    # Pin names are data supplied by the component registry,
+                    # not object references. Comparators expose A>B/A=B/A<B.
+                    if key in ("outPin", "inPin") and (not value.strip() or BAD_XML.search(value)
+                            or any(ch in value for ch in "\r\n\t")):
                         raise ValueError
                     ET.SubElement(node, "field", {"name": key}).text = clean(value, secret)
                 else:
                     if type(value) is not int:
                         raise ValueError
-                    integer(value, -1000000, 10**15 if key.startswith("clock") else 1000000)
+                    if key in ("counterMax", "counterInitial"):
+                        integer(value, 1 if key == "counterMax" else 0, 15)
+                    else:
+                        integer(value, -1000000, 10**15 if key.startswith("clock") else 1000000)
                     ET.SubElement(node, "field", {"name": key}).text = str(value)
         if len(ET.tostring(reply, encoding="utf-8")) > MAX_PATCH_BYTES:
             raise ValueError

@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "AiAssistantDialog.h"
 #include "Canvas.h"
 #include "AiSession.h"
@@ -16,22 +17,22 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
           parent->FromDIP(wxSize(600, 520)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_canvas(&canvas)
 {
-    SetBackgroundColour(wxColour(243, 246, 251));
-    SetForegroundColour(wxColour(36, 50, 71));
+    Theme::BindBg(this, UiColor::WindowBg);
+    Theme::BindFg(this, UiColor::Text);
     SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
     SetMinSize(FromDIP(wxSize(410, 330)));
 
     m_history = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
         wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
     m_history->SetName(wxT("对话记录"));
-    m_history->SetBackgroundColour(*wxWHITE);
+    Theme::BindBg(m_history, UiColor::Surface);
     auto* label = new wxStaticText(this, wxID_ANY, wxT("需求"));
     m_question = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(-1, 78)),
         wxTE_MULTILINE | wxTE_WORDWRAP);
     m_question->SetName(wxT("需求"));
-    m_question->SetBackgroundColour(*wxWHITE);
+    Theme::BindBg(m_question, UiColor::Surface);
     m_status = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
-    m_status->SetForegroundColour(wxColour(100, 116, 139));
+    Theme::BindFg(m_status, UiColor::TextSecondary);
     m_guide = new wxButton(this, wxID_ANY, wxT("给步骤"));
     m_apply = new wxButton(this, wxID_ANY, wxT("直接完成"));
     m_cancel = new wxButton(this, wxID_ANY, wxT("取消请求"));
@@ -45,7 +46,8 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     if (!AiSession::Get().IsOffline()) m_mode->Append(wxS("DeepSeek 联网助手"));
     m_mode->Append(wxS("离线工具箱（无需 API）")); m_mode->SetSelection(0);
     auto* modes = new wxBoxSizer(wxHORIZONTAL);
-    modes->Add(new wxStaticText(this, wxID_ANY, wxS("模式")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    auto* modeLabel = new wxStaticText(this, wxID_ANY, wxS("模式"));
+    modes->Add(modeLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
     modes->Add(m_mode, 1, wxRIGHT, FromDIP(8)); modes->Add(m_reset);
     auto* options = new wxBoxSizer(wxHORIZONTAL);
     options->Add(m_images, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
@@ -60,6 +62,17 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     auto* localOptions = new wxBoxSizer(wxHORIZONTAL);
     localOptions->Add(m_quick, 1, wxRIGHT, FromDIP(8)); localOptions->Add(m_runQuick);
     m_offlineOptions = localOptions;
+
+    for (wxWindow* control : {static_cast<wxWindow*>(m_history), static_cast<wxWindow*>(m_question),
+            static_cast<wxWindow*>(label), static_cast<wxWindow*>(modeLabel), static_cast<wxWindow*>(m_mode),
+            static_cast<wxWindow*>(m_quick), static_cast<wxWindow*>(m_guide), static_cast<wxWindow*>(m_apply),
+            static_cast<wxWindow*>(m_cancel), static_cast<wxWindow*>(m_reset), static_cast<wxWindow*>(m_runQuick),
+            static_cast<wxWindow*>(m_images), static_cast<wxWindow*>(m_improve)})
+        Theme::BindFg(control, UiColor::Text);
+    for (wxWindow* control : {static_cast<wxWindow*>(m_mode), static_cast<wxWindow*>(m_quick),
+            static_cast<wxWindow*>(m_guide), static_cast<wxWindow*>(m_apply), static_cast<wxWindow*>(m_cancel),
+            static_cast<wxWindow*>(m_reset), static_cast<wxWindow*>(m_runQuick)})
+        Theme::BindBg(control, UiColor::Surface);
 
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     buttons->Add(m_status, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));

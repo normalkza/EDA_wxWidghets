@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "Wire.h"
 #include <algorithm>
 #include <cmath>
@@ -250,8 +251,8 @@ bool Wire::HitTest(const Path& path, const wxPoint& point, int tolerance)
 void Wire::Draw(wxDC& dc, const Path& path, LogicValue value, bool selected, bool preview)
 {
     if (path.size() < 2) return;
-    const wxColour colour = preview || selected ? wxColour(53, 120, 229) :
-        (value == LogicValue::High ? wxColour(30, 143, 83) : wxColour(119, 133, 153));
+    const wxColour colour = preview || selected ? Theme::Get(UiColor::Accent) :
+        (value == LogicValue::High ? Theme::Get(UiColor::High) : Theme::Get(UiColor::WireLow));
     dc.SetPen(wxPen(colour, selected ? 3 : 2, preview ? wxPENSTYLE_SHORT_DASH : wxPENSTYLE_SOLID));
     dc.DrawLines(static_cast<int>(path.size()), path.data());
     if (selected && !preview)

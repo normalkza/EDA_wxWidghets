@@ -1,9 +1,11 @@
 #include "MainFrame.h"
+#include "Theme.h"
 #include "AiAssistantDialog.h"
 #include "PetWebView.h"
 #include "MenuBar.h"
 #include "ToolBar.h"
 #include "Toolbox.h"
+#include "ThemedSplitter.h"
 #include "Canvas.h"
 #include "PropertyPanel.h"
 #include "SelectionState.h"
@@ -32,27 +34,21 @@ MainFrame::MainFrame()
     : wxFrame(nullptr, wxID_ANY, wxT("数字电路编辑器"),
         wxDefaultPosition, wxSize(1400, 900))
 {
-    const wxColour background(243, 246, 251);
-    const wxColour text(36, 50, 71);
-    const wxColour secondary(100, 116, 139);
-    const wxColour divider(220, 228, 239);
     const wxFont uiFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI")));
     SetFont(uiFont);
-    SetBackgroundColour(background);
-    SetForegroundColour(text);
+    Theme::BindBg(this, UiColor::WindowBg);
+    Theme::BindFg(this, UiColor::Text);
     SetMenuBar(CreateMainMenuBar());
 
     auto* status = CreateStatusBar();
     status->SetFont(uiFont);
-    status->SetBackgroundColour(*wxWHITE);
-    status->SetForegroundColour(secondary);
+    Theme::BindBg(status, UiColor::Surface);
+    Theme::BindFg(status, UiColor::TextSecondary);
     SetMinSize(FromDIP(wxSize(800, 600)));
-    auto* workspace = new wxSplitterWindow(this, wxID_ANY,
-        wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-    auto* sidebar = new wxSplitterWindow(workspace, wxID_ANY,
-        wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-    workspace->SetBackgroundColour(divider);
-    sidebar->SetBackgroundColour(divider);
+    auto* workspace = new ThemedSplitter(this, wxSP_LIVE_UPDATE);
+    auto* sidebar = new ThemedSplitter(workspace, wxSP_LIVE_UPDATE);
+    Theme::BindBg(workspace, UiColor::Border);
+    Theme::BindBg(sidebar, UiColor::Border);
     auto* toolbox = new Toolbox(sidebar);
     auto* properties = new PropertyPanel(sidebar);
     auto* editor = new wxPanel(workspace, wxID_ANY);
@@ -270,6 +266,12 @@ MainFrame::MainFrame()
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) {
         event.Check(m_showProperties);
         }, ID_VIEW_PROPERTIES);
+    Bind(wxEVT_MENU, [](wxCommandEvent&) {
+        Theme::Toggle();
+        }, ID_VIEW_DARK_MODE);
+    Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) {
+        event.Check(Theme::IsDark());
+        }, ID_VIEW_DARK_MODE);
 
     Bind(wxEVT_MENU, [canvas](wxCommandEvent&) {
         canvas->RotateSelection(90);

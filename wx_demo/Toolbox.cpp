@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "Toolbox.h"
 #include "SelectionState.h"
 #include "ToolBar.h"
@@ -18,8 +19,8 @@ public:
         : wxTreeCtrl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
             wxTR_HAS_BUTTONS | wxTR_HIDE_ROOT | wxTR_NO_LINES | wxTR_LINES_AT_ROOT | wxTR_SINGLE | wxBORDER_NONE)
     {
-        SetBackgroundColour(*wxWHITE);
-        SetForegroundColour(wxColour(36, 50, 71));
+        Theme::BindBg(this, UiColor::Surface);
+        Theme::BindFg(this, UiColor::Text);
         SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
         SetIndent(FromDIP(16));
         SetSpacing(FromDIP(6));
@@ -38,8 +39,8 @@ public:
         if (item.IsOk())
         {
             SetItemBold(item, true);
-            SetItemBackgroundColour(item, wxColour(235, 243, 255));
-            SetItemTextColour(item, wxColour(53, 120, 229));
+            SetItemBackgroundColour(item, Theme::Get(UiColor::AccentSoft));
+            SetItemTextColour(item, Theme::Get(UiColor::Accent));
         }
         Refresh(false);
     }
@@ -96,8 +97,8 @@ namespace
 Toolbox::Toolbox(wxWindow* parent)
     : wxPanel(parent, wxID_ANY)
 {
-    SetBackgroundColour(*wxWHITE);
-    SetForegroundColour(wxColour(36, 50, 71));
+    Theme::BindBg(this, UiColor::Surface);
+    Theme::BindFg(this, UiColor::Text);
     SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
 
     m_imageList = new wxImageList(16, 16, true);
@@ -118,13 +119,23 @@ Toolbox::Toolbox(wxWindow* parent)
             }
     });
     m_treeCtrl->Bind(wxEVT_TREE_SEL_CHANGED, &Toolbox::OnTreeSelect, this);
+
+    // Rebuild the tree so item colours follow the active theme.
+    Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) {
+        const wxString selected = m_selectedType;
+        m_treeCtrl->DeleteAllItems();
+        m_tools.clear();
+        BuildTree();
+        if (!selected.IsEmpty()) SelectTool(selected);
+        });
+
     SelectTool(wxEmptyString);
 
     auto* title = new wxStaticText(this, wxID_ANY, wxT("元件库"));
     title->SetFont(wxFont(wxFontInfo(10).FaceName(wxT("Microsoft YaHei UI")).Bold()));
     auto* divider = new wxPanel(this, wxID_ANY,
         wxDefaultPosition, wxSize(-1, FromDIP(1)));
-    divider->SetBackgroundColour(wxColour(220, 228, 239));
+    Theme::BindBg(divider, UiColor::Border);
 
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(title, 0, wxALL, FromDIP(10));
@@ -184,7 +195,7 @@ void Toolbox::AppendTool(const wxTreeItemId& parent, const wxString& label,
 {
     const auto item = m_treeCtrl->AppendItem(parent,
         available ? label : label + wxT("（待实现）"), image, image);
-    if (!available) m_treeCtrl->SetItemTextColour(item, wxColour(148, 156, 169));
+    if (!available) m_treeCtrl->SetItemTextColour(item, Theme::Get(UiColor::TextMuted));
     m_tools.emplace_back(type, item);
 }
 void Toolbox::LoadIcons()
@@ -219,7 +230,7 @@ void Toolbox::BuildTree()
     auto appendCategory = [this, rootId](const wxString& label) {
         const wxTreeItemId item = m_treeCtrl->AppendItem(rootId, label, m_imgFolder, m_imgFolder);
         m_treeCtrl->SetItemBold(item, true);
-        m_treeCtrl->SetItemTextColour(item, wxColour(100, 116, 139));
+        m_treeCtrl->SetItemTextColour(item, Theme::Get(UiColor::TextSecondary));
         return item;
     };
 

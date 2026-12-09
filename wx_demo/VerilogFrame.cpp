@@ -1,3 +1,5 @@
+#include "Theme.h"
+#include "ThemedSplitter.h"
 #include "VerilogFrame.h"
 #include "Canvas.h"
 #include <wx/stc/stc.h>
@@ -34,30 +36,35 @@ void ConfigureEditor(wxStyledTextCtrl& editor)
 {
     editor.SetCodePage(wxSTC_CP_UTF8); editor.SetLexer(wxSTC_LEX_VERILOG); editor.SetKeyWords(0, Keywords);
     editor.StyleSetFont(wxSTC_STYLE_DEFAULT, wxFontInfo(11).FaceName("Consolas"));
-    editor.StyleSetForeground(wxSTC_STYLE_DEFAULT, wxColour(36, 50, 71));
-    editor.StyleSetBackground(wxSTC_STYLE_DEFAULT, *wxWHITE); editor.StyleClearAll();
+    editor.StyleSetForeground(wxSTC_STYLE_DEFAULT, Theme::Get(UiColor::Text));
+    editor.StyleSetBackground(wxSTC_STYLE_DEFAULT, Theme::Get(UiColor::Surface)); editor.StyleClearAll();
     for (const int style : {wxSTC_V_COMMENT, wxSTC_V_COMMENTLINE, wxSTC_V_COMMENTLINEBANG})
-        editor.StyleSetForeground(style, wxColour(95, 135, 100));
-    editor.StyleSetForeground(wxSTC_V_WORD, wxColour(52, 92, 198)); editor.StyleSetBold(wxSTC_V_WORD, true);
-    editor.StyleSetForeground(wxSTC_V_NUMBER, wxColour(151, 83, 177));
-    editor.StyleSetForeground(wxSTC_V_STRING, wxColour(161, 91, 42));
-    editor.StyleSetForeground(wxSTC_V_PREPROCESSOR, wxColour(166, 65, 111));
-    editor.StyleSetForeground(wxSTC_V_OPERATOR, wxColour(40, 90, 120));
-    editor.StyleSetBackground(wxSTC_STYLE_BRACELIGHT, wxColour(220, 235, 255));
+        editor.StyleSetForeground(style, Theme::Get(UiColor::CodeComment));
+    editor.StyleSetForeground(wxSTC_V_WORD, Theme::Get(UiColor::CodeKeyword)); editor.StyleSetBold(wxSTC_V_WORD, true);
+    editor.StyleSetForeground(wxSTC_V_NUMBER, Theme::Get(UiColor::CodeNumber));
+    editor.StyleSetForeground(wxSTC_V_STRING, Theme::Get(UiColor::CodeString));
+    editor.StyleSetForeground(wxSTC_V_PREPROCESSOR, Theme::Get(UiColor::CodePreproc));
+    editor.StyleSetForeground(wxSTC_V_OPERATOR, Theme::Get(UiColor::CodeOperator));
+    editor.StyleSetBackground(wxSTC_STYLE_BRACELIGHT, Theme::Get(UiColor::CodeBraceBg));
     editor.SetMarginType(0, wxSTC_MARGIN_NUMBER); editor.SetMarginWidth(0, editor.TextWidth(wxSTC_STYLE_LINENUMBER, " 99999 "));
-    editor.StyleSetForeground(wxSTC_STYLE_LINENUMBER, wxColour(130, 143, 162));
-    editor.StyleSetBackground(wxSTC_STYLE_LINENUMBER, wxColour(245, 248, 252));
+    editor.StyleSetForeground(wxSTC_STYLE_LINENUMBER, Theme::Get(UiColor::CodeLineNo));
+    editor.StyleSetBackground(wxSTC_STYLE_LINENUMBER, Theme::Get(UiColor::CodeLineBg));
+    // Scintilla paints the number margin with a separate margin background;
+    // the style background alone leaves it white in dark mode.
+    editor.SetMarginBackground(0, Theme::Get(UiColor::CodeLineBg));
     editor.SetMarginType(1, wxSTC_MARGIN_SYMBOL); editor.SetMarginMask(1, wxSTC_MASK_FOLDERS);
     editor.SetMarginWidth(1, editor.FromDIP(16)); editor.SetMarginSensitive(1, true);
+    editor.SetFoldMarginColour(true, Theme::Get(UiColor::CodeLineBg));
+    editor.SetFoldMarginHiColour(true, Theme::Get(UiColor::CodeLineBg));
     editor.SetProperty("fold", "1"); editor.SetProperty("fold.verilog.flags", "0");
     for (const auto marker : {wxSTC_MARKNUM_FOLDER, wxSTC_MARKNUM_FOLDEROPEN})
         editor.MarkerDefine(marker, marker == wxSTC_MARKNUM_FOLDER ? wxSTC_MARK_BOXPLUS : wxSTC_MARK_BOXMINUS,
-            wxColour(110, 130, 155), *wxWHITE);
-    editor.MarkerDefine(1, wxSTC_MARK_BACKGROUND, wxColour(255, 230, 230), wxColour(255, 230, 230));
+            Theme::Get(UiColor::CodeIndent), Theme::Get(UiColor::Surface));
+    editor.MarkerDefine(1, wxSTC_MARK_BACKGROUND, Theme::Get(UiColor::CodeMarkerBg), Theme::Get(UiColor::CodeMarkerBg));
     editor.SetTabWidth(4); editor.SetIndent(4); editor.SetUseTabs(false); editor.SetTabIndents(true);
     editor.SetBackSpaceUnIndents(true); editor.SetIndentationGuides(wxSTC_IV_LOOKBOTH);
     editor.SetEOLMode(wxSTC_EOL_LF); editor.SetWrapMode(wxSTC_WRAP_NONE);
-    editor.SetCaretLineVisible(true); editor.SetCaretLineBackground(wxColour(247, 250, 255));
+    editor.SetCaretLineVisible(true); editor.SetCaretLineBackground(Theme::Get(UiColor::CodeCaretLine));
     editor.AutoCompSetIgnoreCase(false);
 }
 }
@@ -65,7 +72,7 @@ void ConfigureEditor(wxStyledTextCtrl& editor)
 VerilogFrame::VerilogFrame(wxWindow* parent, Canvas* canvas)
     : wxFrame(parent, wxID_ANY, wxS("Verilog 代码工作区"), wxDefaultPosition, parent->FromDIP(wxSize(1100, 760))), m_canvas(canvas), m_timer(this)
 {
-    SetMinSize(FromDIP(wxSize(760, 550))); SetBackgroundColour(wxColour(243, 246, 251));
+    SetMinSize(FromDIP(wxSize(760, 550))); Theme::BindBg(this, UiColor::WindowBg);
     SetFont(wxFontInfo(9).FaceName("Microsoft YaHei UI"));
     auto* menus = new wxMenuBar; auto* file = new wxMenu;
     file->Append(wxID_NEW, wxS("新建代码\tCtrl+N")); file->Append(wxID_OPEN, wxS("打开代码…\tCtrl+O"));
@@ -85,12 +92,18 @@ VerilogFrame::VerilogFrame(wxWindow* parent, Canvas* canvas)
     auto* build = new wxMenu;
     build->Append(IdCheck, wxS("编译检查\tF9")); build->Append(IdRun, wxS("运行仿真\tCtrl+F9")); build->Append(IdStop, wxS("停止\tShift+F9"));
     build->Append(IdSaveWave, wxS("另存 VCD 波形…")); build->AppendSeparator(); build->Append(IdTools, wxS("设置 Icarus 工具…"));
-    menus->Append(build, wxS("构建")); SetMenuBar(menus); CreateStatusBar(2);
+    menus->Append(build, wxS("构建")); SetMenuBar(menus);
     auto* canvasMenu = new wxMenu;
     canvasMenu->Append(IdApplyCanvas, wxS("应用到画布…\tCtrl+Shift+Enter")); menus->Append(canvasMenu, wxS("画布"));
+    auto* status = CreateStatusBar(2);
+    Theme::BindBg(status, UiColor::WindowBg);
+    Theme::BindFg(status, UiColor::Text);
     auto* root = new wxBoxSizer(wxVERTICAL); auto* commands = new wxWrapSizer(wxHORIZONTAL);
     const auto button = [&](const wxString& label, int id) {
-        auto* control = new wxButton(this, id, label); commands->Add(control, 0, wxRIGHT | wxBOTTOM, FromDIP(5)); return control;
+        auto* control = new wxButton(this, id, label);
+        Theme::BindBg(control, UiColor::Surface);
+        Theme::BindFg(control, UiColor::Text);
+        commands->Add(control, 0, wxRIGHT | wxBOTTOM, FromDIP(5)); return control;
     };
     button(wxS("新建"), wxID_NEW); button(wxS("打开"), wxID_OPEN); button(wxS("保存"), wxID_SAVE);
     m_check = button(wxS("编译检查"), IdCheck); m_run = button(wxS("运行仿真"), IdRun); m_stop = button(wxS("停止"), IdStop);
@@ -99,19 +112,44 @@ VerilogFrame::VerilogFrame(wxWindow* parent, Canvas* canvas)
     m_applyCanvas->SetToolTip(wxS("将未保存的单比特组合逻辑转换为元件和连线，确认后更新主画布；可在主窗口撤销。"));
     root->Add(commands, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
     auto* settings = new wxBoxSizer(wxHORIZONTAL);
-    settings->Add(new wxStaticText(this, wxID_ANY, wxS("顶层模块")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    const auto label = [&](const wxString& text) {
+        auto* control = new wxStaticText(this, wxID_ANY, text);
+        Theme::BindFg(control, UiColor::Text);
+        return control;
+    };
+    settings->Add(label(wxS("顶层模块")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     m_top = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(160, -1)));
     m_top->SetHint(wxS("留空自动选择")); settings->Add(m_top, 1, wxRIGHT, FromDIP(12));
     m_scope = new wxChoice(this, wxID_ANY); m_scope->Append(wxS("全部打开的文件")); m_scope->Append(wxS("当前文件及已打开头文件")); m_scope->SetSelection(0);
     settings->Add(m_scope, 0, wxRIGHT, FromDIP(12));
-    settings->Add(new wxStaticText(this, wxID_ANY, wxS("超时（秒）")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    settings->Add(label(wxS("超时（秒）")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     m_timeout = new wxSpinCtrl(this, wxID_ANY, "10", wxDefaultPosition, FromDIP(wxSize(75, -1)), wxSP_ARROW_KEYS, 1, 120, 10);
+    // TextCtrl/Choice/SpinCtrl are native controls; bind both colours so they
+    // follow the palette instead of keeping the system's white background.
+    for (wxWindow* input : {static_cast<wxWindow*>(m_top), static_cast<wxWindow*>(m_scope), static_cast<wxWindow*>(m_timeout)})
+    {
+        Theme::BindBg(input, UiColor::Surface);
+        Theme::BindFg(input, UiColor::Text);
+    }
     settings->Add(m_timeout); root->Add(settings, 0, wxEXPAND | wxALL, FromDIP(10));
-    auto* split = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
+    auto* split = new ThemedSplitter(this, wxSP_LIVE_UPDATE);
     m_notebook = new wxNotebook(split, wxID_ANY); auto* reports = new wxNotebook(split, wxID_ANY);
+    const wxColour tabBg = Theme::Get(UiColor::CardBg);
+    const wxColour tabFg = Theme::Get(UiColor::Text);
+    for (auto* book : {m_notebook, reports})
+    {
+        book->SetBackgroundColour(tabBg);
+        book->SetForegroundColour(tabFg);
+        Theme::BindBg(book, UiColor::CardBg);
+        Theme::BindFg(book, UiColor::Text);
+    }
     m_output = new wxTextCtrl(reports, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     m_output->SetFont(wxFontInfo(10).FaceName("Consolas"));
+    Theme::BindBg(m_output, UiColor::Surface);
+    Theme::BindFg(m_output, UiColor::Text);
     m_diagnostics = new wxListCtrl(reports, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+    Theme::BindBg(m_diagnostics, UiColor::Surface);
+    Theme::BindFg(m_diagnostics, UiColor::Text);
     m_diagnostics->InsertColumn(0, wxS("文件"), wxLIST_FORMAT_LEFT, FromDIP(180));
     m_diagnostics->InsertColumn(1, wxS("行"), wxLIST_FORMAT_LEFT, FromDIP(65));
     m_diagnostics->InsertColumn(2, wxS("诊断（双击定位）"), wxLIST_FORMAT_LEFT, FromDIP(680));
@@ -150,6 +188,10 @@ VerilogFrame::VerilogFrame(wxWindow* parent, Canvas* canvas)
     m_diagnostics->Bind(wxEVT_LIST_ITEM_ACTIVATED, [this](wxListEvent& event) { JumpToDiagnostic(event.GetIndex()); });
     for (const auto type : {wxEVT_FIND, wxEVT_FIND_NEXT, wxEVT_FIND_REPLACE, wxEVT_FIND_REPLACE_ALL}) Bind(type, &VerilogFrame::FindText, this);
     Bind(wxEVT_FIND_CLOSE, [this](wxFindDialogEvent&) { if (m_find.get()) m_find->Destroy(); m_find = nullptr; });
+    Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) {
+        for (auto& document : m_documents)
+            if (document && document->editor) ConfigureEditor(*document->editor);
+        });
     AddDocument("untitled_1.v");
     Report(wxFileExists(m_compiler) ? wxS("Icarus Verilog 已就绪。F9 检查，Ctrl+F9 仿真。") :
         wxS("代码编辑、模板和保存可以直接使用。编译/仿真需要 Icarus Verilog，请在“工具设置”中选择 iverilog.exe 和 vvp.exe。"));
@@ -381,10 +423,16 @@ void VerilogFrame::ConfigureTools()
 {
     if (m_task.valid()) return;
     wxDialog dialog(this, wxID_ANY, wxS("Icarus Verilog 工具设置")); auto* layout = new wxBoxSizer(wxVERTICAL);
+    Theme::BindBg(&dialog, UiColor::WindowBg);
+    Theme::BindFg(&dialog, UiColor::Text);
     const auto field = [&](const wxString& label, const wxString& initial) {
-        layout->Add(new wxStaticText(&dialog, wxID_ANY, label), 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+        auto* caption = new wxStaticText(&dialog, wxID_ANY, label);
+        Theme::BindFg(caption, UiColor::Text);
+        layout->Add(caption, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
         auto* row = new wxBoxSizer(wxHORIZONTAL); auto* text = new wxTextCtrl(&dialog, wxID_ANY, initial, wxDefaultPosition, FromDIP(wxSize(470, -1)));
         auto* browse = new wxButton(&dialog, wxID_ANY, wxS("选择…")); row->Add(text, 1, wxRIGHT, FromDIP(6)); row->Add(browse);
+        Theme::BindBg(text, UiColor::Surface); Theme::BindFg(text, UiColor::Text);
+        Theme::BindBg(browse, UiColor::Surface); Theme::BindFg(browse, UiColor::Text);
         layout->Add(row, 0, wxEXPAND | wxALL, FromDIP(12));
         browse->Bind(wxEVT_BUTTON, [&dialog, text, label](wxCommandEvent&) {
             wxFileDialog file(&dialog, label, wxEmptyString, wxEmptyString, "Executable (*.exe)|*.exe", wxFD_OPEN | wxFD_FILE_MUST_EXIST);

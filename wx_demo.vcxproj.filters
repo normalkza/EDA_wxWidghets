@@ -15,6 +15,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="wx_demo\Theme.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="wx_demo\MyApp.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -139,6 +142,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="wx_demo\MainFrame.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="wx_demo\Theme.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="wx_demo\MyApp.h">
@@ -354,6 +360,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="wx_demo\TimingComponents.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="wx_demo\CounterComponent.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="wx_demo\MuxComponent.h">

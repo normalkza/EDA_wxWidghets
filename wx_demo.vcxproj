@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="wx_demo\Theme.cpp" />
     <ClCompile Include="wx_demo\AiApiClient.cpp" />
     <ClCompile Include="wx_demo\AiSession.cpp" />
     <ClCompile Include="wx_demo\OfflineAssistant.cpp" />
@@ -108,6 +109,7 @@
     <ClInclude Include="wx_demo\SimulationPanel.h" />
     <ClInclude Include="wx_demo\SimulationConfig.h" />
     <ClInclude Include="wx_demo\TimingComponents.h" />
+    <ClInclude Include="wx_demo\CounterComponent.h" />
     <ClInclude Include="wx_demo\MuxComponent.h" />
     <ClInclude Include="wx_demo\ComparatorComponent.h" />
     <ClInclude Include="wx_demo\NandGate.h" />
@@ -127,6 +129,7 @@
     <ClInclude Include="wx_demo\LogicValue.h" />
     <ClInclude Include="wx_demo\MainFrame.h" />
     <ClInclude Include="wx_demo\MenuBar.h" />
+    <ClInclude Include="wx_demo\Theme.h" />
     <ClInclude Include="wx_demo\MyApp.h" />
     <ClInclude Include="wx_demo\NorGate.h" />
     <ClInclude Include="wx_demo\NotGate.h" />

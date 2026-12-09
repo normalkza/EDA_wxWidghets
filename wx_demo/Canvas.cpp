@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "Canvas.h"
 #include "SelectionState.h"
 
@@ -19,6 +20,7 @@
 
 #include "Toolbox.h"
 #include "ComponentRegistry.h"
+#include "CounterComponent.h"
 
 namespace
 {
@@ -37,8 +39,14 @@ Canvas::Canvas(wxWindow* parent, wxClipboard* clipboard)
         wxFULL_REPAINT_ON_RESIZE), m_dragTimer(this),
     m_clipboard(clipboard ? clipboard : wxTheClipboard), m_textTimer(this)
 {
-    SetBackgroundColour(wxColour(251, 252, 254));
+    Theme::BindBg(this, UiColor::CanvasBg);
     SetBackgroundStyle(wxBG_STYLE_PAINT);
+
+    Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) {
+        m_gridColour = Theme::Get(UiColor::GridMinor);
+        m_gridBitmap = wxNullBitmap;   // force grid cache rebuild with new palette
+        Refresh();
+        });
 
     Bind(wxEVT_LEFT_DOWN, &Canvas::OnLeftDown, this);
     Bind(wxEVT_LEFT_UP, &Canvas::OnLeftUp, this);
@@ -149,7 +157,7 @@ void Canvas::OnLeftDown(wxMouseEvent& event)
     if (comp)
     {
         RecordUndo();
-        if (typeId == "CLOCK" || typeId == "DFF" || typeId == "PROBE" ||
+        if (typeId == "CLOCK" || typeId == "DFF" || typeId == "COUNTER" || typeId == "PROBE" ||
             typeId == "BUTTON" || typeId == "LED" || typeId == "CONSTANT") m_formatVersion = 3;
         const int componentId = NextComponentId();
         m_components.push_back({ comp, x, y, componentId, 0, false });
@@ -647,9 +655,9 @@ bool Canvas::PasteSelection()
         RecordUndo();
         const bool initialHigh = ComponentRegistry::SupportsInitialLevel(component->name) &&
             component->outputs[0].value == LogicValue::High;
-        if (component->name == "CLOCK" || component->name == "DFF" || component->name == "PROBE" ||
-            component->name == "BUTTON" || component->name == "LED" || component->name == "CONSTANT" ||
-            !parameters.probeLabel.empty()) m_formatVersion = 3;
+        if (component->name == "CLOCK" || component->name == "DFF" || component->name == "COUNTER" ||
+            component->name == "PROBE" || component->name == "BUTTON" || component->name == "LED" ||
+            component->name == "CONSTANT" || !parameters.probeLabel.empty()) m_formatVersion = 3;
         m_components.push_back({ component.get(), x, y, NextComponentId(), rotation, initialHigh, parameters });
         component.release();
         m_selectedIndex = static_cast<int>(m_components.size()) - 1;
@@ -856,6 +864,10 @@ Canvas::GateGeometry Canvas::GetGateGeometry(const Component& component) const
     if (type == "DFF" && component.inputs.size() == 4) return { 100, 120, 0, 110,
         { wxPoint(0, 40), wxPoint(0, 80), wxPoint(50, 0), wxPoint(50, 120) },
         { wxPoint(110, 40), wxPoint(110, 80) } };
+    if (type == "COUNTER") return { 120, 200, 0, 120,
+        { wxPoint(0, 20), wxPoint(0, 40), wxPoint(0, 60), wxPoint(0, 80),
+          wxPoint(0, 100), wxPoint(0, 120), wxPoint(0, 140), wxPoint(0, 165), wxPoint(0, 190) },
+        { wxPoint(120, 20), wxPoint(120, 50), wxPoint(120, 80), wxPoint(120, 110), wxPoint(120, 160) } };
     if (type == "CLOCK" || type == "DFF" || type == "MUX" || type == "PROBE" || type == "LED" ||
         type == "BUTTON" || type == "CONSTANT")
     {
@@ -954,7 +966,7 @@ void Canvas::DrawPlacedComponent(wxDC& dc, const PlacedComponent& pc)
             const wxPoint anchor = ComponentToWorld(pc, wxPoint(m_portSize + 8, m_portSize / 2));
             const wxFont oldFont = dc.GetFont();
             dc.SetFont(wxFontInfo(11).Family(wxFONTFAMILY_SWISS).Bold());
-            dc.SetTextForeground(wxColour(35, 91, 160));
+            dc.SetTextForeground(Theme::Get(UiColor::AccentText));
             const wxSize size = dc.GetTextExtent(pc.tutorialLabel);
             dc.DrawText(pc.tutorialLabel, anchor.x, anchor.y - size.y / 2);
             dc.SetFont(oldFont);
@@ -1144,12 +1156,12 @@ void Canvas::UpdateGridBitmap()
     // 保留网格缓存；用纵横线恢复方格绘图区。
     for (int x = 0; x < size.GetWidth(); x += m_gridSize)
     {
-        gridDC.SetPen(wxPen(x % (m_gridSize * 5) == 0 ? wxColour(198, 211, 228) : m_gridColour));
+        gridDC.SetPen(wxPen(x % (m_gridSize * 5) == 0 ? Theme::Get(UiColor::GridMajor) : m_gridColour));
         gridDC.DrawLine(x, 0, x, size.GetHeight());
     }
     for (int y = 0; y < size.GetHeight(); y += m_gridSize)
     {
-        gridDC.SetPen(wxPen(y % (m_gridSize * 5) == 0 ? wxColour(198, 211, 228) : m_gridColour));
+        gridDC.SetPen(wxPen(y % (m_gridSize * 5) == 0 ? Theme::Get(UiColor::GridMajor) : m_gridColour));
         gridDC.DrawLine(0, y, size.GetWidth(), y);
     }
 }
@@ -1172,13 +1184,13 @@ void Canvas::DrawCanvas(wxDC& dc, const wxRect& updateRect)
 
     if (m_selectedIndex >= 0 && m_selectedIndex < static_cast<int>(m_components.size()))
     {
-        dc.SetPen(wxPen(wxColour(53, 120, 229), 2, wxPENSTYLE_DOT));
+        dc.SetPen(wxPen(Theme::Get(UiColor::Accent), 2, wxPENSTYLE_DOT));
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
         dc.DrawRoundedRectangle(GetComponentRect(m_components[m_selectedIndex]), 6);
     }
     if (m_creatingText)
     {
-        dc.SetPen(wxPen(wxColour(53, 120, 229), 1, wxPENSTYLE_DOT));
+        dc.SetPen(wxPen(Theme::Get(UiColor::Accent), 1, wxPENSTYLE_DOT));
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
         dc.DrawRectangle(GetPendingTextRect());
     }
@@ -1442,7 +1454,7 @@ void Canvas::UpdateTextInput()
 void Canvas::DrawTextBoxes(wxDC& dc, const wxRect& updateRect)
 {
     dc.SetBackgroundMode(wxTRANSPARENT);
-    dc.SetTextForeground(wxColour(36, 50, 71));
+    dc.SetTextForeground(Theme::Get(UiColor::Text));
     for (const auto& box : m_textBoxes)
     {
         if (!box.rect.Intersects(updateRect)) continue;
@@ -1461,7 +1473,7 @@ void Canvas::DrawTextBoxes(wxDC& dc, const wxRect& updateRect)
             {
                 const int left = dc.GetTextExtent(box.editor->GetRange(line.start, std::max(from, line.start))).x;
                 const int right = dc.GetTextExtent(box.editor->GetRange(line.start, std::min(to, end))).x;
-                dc.SetPen(wxPen(wxColour(53, 120, 229), 1));
+                dc.SetPen(wxPen(Theme::Get(UiColor::Accent), 1));
                 dc.DrawLine(line.origin.x + left, line.origin.y + line.height - 1,
                     line.origin.x + right, line.origin.y + line.height - 1);
             }
@@ -1481,16 +1493,16 @@ void Canvas::DrawTextBoxes(wxDC& dc, const wxRect& updateRect)
 void Canvas::DrawPort(wxDC& dc, int x, int y, LogicValue value, PinType direction, int rotation)
 {
     const bool high = value == LogicValue::High;
-    const wxColour terminal = direction == PinType::Output ? wxColour(225, 92, 99) : wxColour(53, 120, 229);
+    const wxColour terminal = direction == PinType::Output ? Theme::Get(UiColor::OutputPin) : Theme::Get(UiColor::Accent);
     const wxFont previousFont = dc.GetFont();
     dc.SetPen(wxPen(terminal, 2));
-    dc.SetBrush(wxBrush(high ? wxColour(232, 247, 238) : wxColour(255, 255, 255)));
+    dc.SetBrush(wxBrush(high ? Theme::Get(UiColor::HighSoft) : Theme::Get(UiColor::Surface)));
     if (direction == PinType::Input)
         dc.DrawCircle(x + m_portSize / 2, y + m_portSize / 2, m_portSize / 2);
     else
         dc.DrawRoundedRectangle(x, y, m_portSize, m_portSize, 6);
     dc.SetFont(wxFontInfo(14).FaceName("Microsoft YaHei UI").Bold());
-    dc.SetTextForeground(high ? wxColour(30, 143, 83) : wxColour(36, 50, 71));
+    dc.SetTextForeground(high ? Theme::Get(UiColor::High) : Theme::Get(UiColor::Text));
     dc.DrawLabel(high ? wxT("1") : wxT("0"), wxRect(x, y, m_portSize, m_portSize), wxALIGN_CENTER);
     dc.SetFont(previousFont);
     dc.SetPen(wxPen(terminal));
@@ -1519,22 +1531,54 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
     const auto& type = pc.comp->name;
     const int x = pc.x, y = pc.y, w = geometry.width, h = geometry.height;
     const int midY = y + h / 2;
+    if (type == "COUNTER")
+    {
+        dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
+        dc.SetBrush(wxBrush(Theme::Get(UiColor::ComponentFill)));
+        dc.DrawRoundedRectangle(x, y, w, h, 6);
+        dc.SetFont(wxFontInfo(9).Bold());
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
+        dc.DrawLabel(wxT("COUNTER"), wxRect(x + 8, y + 2, w - 16, 18), wxALIGN_CENTER);
+        int value = 0;
+        for (std::size_t bit = 0; bit < 4; ++bit)
+            if (pc.comp->outputs[bit].value == LogicValue::High) value |= 1 << bit;
+        dc.SetFont(wxFontInfo(9).Bold());
+        dc.DrawLabel(wxString::Format(wxT("%d / %d"), value, pc.parameters.counterMax),
+            wxRect(x + 20, y + 150, w - 40, 18), wxALIGN_CENTER);
+        dc.SetFont(wxFontInfo(8));
+        for (std::size_t i = 0; i < geometry.inputs.size(); ++i)
+            dc.DrawText(wxString::FromUTF8(pc.comp->inputs[i].name), x + 7, y + geometry.inputs[i].y - 6);
+        for (std::size_t i = 0; i < geometry.outputs.size(); ++i)
+        {
+            const auto& output = pc.comp->outputs[i];
+            dc.SetTextForeground(output.value == LogicValue::High ?
+                Theme::Get(UiColor::High) : Theme::Get(UiColor::TextSecondary));
+            dc.DrawLabel(wxString::FromUTF8(output.name) + (output.value == LogicValue::High ? wxT(" 1") : wxT(" 0")),
+                wxRect(x + w - 42, y + geometry.outputs[i].y - 8, 40, 16), wxALIGN_RIGHT);
+        }
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
+        const int clockY = geometry.inputs[static_cast<std::size_t>(CounterComponent::PinClk)].y;
+        wxPoint triangle[]{ wxPoint(x, y + clockY - 5), wxPoint(x + 5, y + clockY), wxPoint(x, y + clockY + 5) };
+        dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
+        dc.DrawLines(3, triangle);
+        return;
+    }
     const bool inverted = type == "NOT" || type == "NAND" || type == "NOR";
     const bool andShape = type == "AND" || type == "NAND";
     const int curveLeft = (type == "NOR" || type == "XOR") ? -10 : 0;
-    dc.SetPen(wxPen(wxColour(36, 50, 71), 2));
+    dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
     const bool timing = type == "CLOCK" || type == "DFF" || type == "MUX" || type == "COMPARATOR" || type == "PROBE" || type == "LED" ||
         type == "BUTTON" || type == "CONSTANT";
     if (timing)
     {
-        dc.SetBrush(wxBrush(wxColour(244, 248, 255)));
+        dc.SetBrush(wxBrush(Theme::Get(UiColor::ComponentFill)));
         const bool dualOutputDff = type == "DFF" && pc.comp->outputs.size() == 2;
         const bool legacyControls = dualOutputDff && pc.comp->inputs.size() == 4;
         dc.DrawRoundedRectangle(x, y + (legacyControls ? 10 : 0), w,
             h - (legacyControls ? 20 : 0), 5);
         dc.SetFont(wxFontInfo(9).Bold());
-        dc.SetTextForeground(wxColour(36, 50, 71));
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
         dc.DrawLabel(wxString::FromUTF8(type),
             wxRect(x + 14, y + (legacyControls ? 52 : dualOutputDff ? 32 : 4), w - 20, 20), wxALIGN_CENTER);
         dc.SetFont(wxFontInfo(8));
@@ -1550,12 +1594,12 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
             for (std::size_t i = 0; i < pc.comp->outputs.size(); ++i)
             {
                 const auto& output = pc.comp->outputs[i];
-                dc.SetTextForeground(output.value == LogicValue::High ? wxColour(22, 139, 88) : wxColour(100, 116, 139));
+                dc.SetTextForeground(output.value == LogicValue::High ? Theme::Get(UiColor::High) : Theme::Get(UiColor::TextSecondary));
                 dc.DrawText(wxString::FromUTF8(output.name) + " " +
                     (output.value == LogicValue::High ? "1" : "0"), x + 62, y + geometry.outputs[i].y - 7);
             }
-            dc.SetPen(wxPen(wxColour(36, 50, 71), 2));
-            dc.SetBrush(wxBrush(wxColour(244, 248, 255)));
+            dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
+            dc.SetBrush(wxBrush(Theme::Get(UiColor::ComponentFill)));
             if (legacyControls)
             {
                 dc.DrawCircle(x + 50, y + 10, 4);
@@ -1588,7 +1632,7 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
                 for (std::size_t i = 0; i < pc.comp->outputs.size(); ++i)
                 {
                     const auto& output = pc.comp->outputs[i];
-                    dc.SetTextForeground(output.value == LogicValue::High ? wxColour(22, 139, 88) : wxColour(100, 116, 139));
+                    dc.SetTextForeground(output.value == LogicValue::High ? Theme::Get(UiColor::High) : Theme::Get(UiColor::TextSecondary));
                     dc.DrawText(wxString::FromUTF8(output.name) + " " +
                         (output.value == LogicValue::High ? "1" : "0"), x + 56, y + geometry.outputs[i].y - 7);
                 }
@@ -1596,7 +1640,7 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
             else
             {
                 const LogicValue value = pc.comp->outputs.empty() ? pc.comp->inputs[0].value : pc.comp->outputs[0].value;
-                dc.SetTextForeground(value == LogicValue::High ? wxColour(22, 139, 88) : wxColour(100, 116, 139));
+                dc.SetTextForeground(value == LogicValue::High ? Theme::Get(UiColor::High) : Theme::Get(UiColor::TextSecondary));
                 dc.DrawText(value == LogicValue::High ? "1" : "0", x + w - 14, midY - 7);
             }
         }
@@ -1665,12 +1709,12 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
         dc.DrawCircle(x + w + radius, midY, radius);
         dc.DrawLine(x + w + 2 * radius, midY, x + geometry.outputX, midY);
     }
-    dc.SetBrush(wxBrush(wxColour(53, 120, 229)));
-    dc.SetPen(wxPen(wxColour(53, 120, 229), 1));
+    dc.SetBrush(wxBrush(Theme::Get(UiColor::Accent)));
+    dc.SetPen(wxPen(Theme::Get(UiColor::Accent), 1));
     for (const auto& pin : geometry.inputs)
         dc.DrawCircle(x + pin.x, y + pin.y, 3);
-    dc.SetBrush(wxBrush(wxColour(225, 92, 99)));
-    dc.SetPen(wxPen(wxColour(225, 92, 99), 1));
+    dc.SetBrush(wxBrush(Theme::Get(UiColor::OutputPin)));
+    dc.SetPen(wxPen(Theme::Get(UiColor::OutputPin), 1));
     if (geometry.outputs.empty())
     {
         if (!pc.comp->outputs.empty()) dc.DrawCircle(x + geometry.outputX, midY, 3);

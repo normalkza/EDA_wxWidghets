@@ -1,16 +1,9 @@
+#include "Theme.h"
 #include "PropertyPanel.h"
 #include "ComponentRegistry.h"
 
 namespace
 {
-    const wxColour PanelBackground(243, 246, 251);
-    const wxColour CardBackground(255, 255, 255);
-    const wxColour TextColour(36, 50, 71);
-    const wxColour SecondaryColour(100, 116, 139);
-    const wxColour DividerColour(220, 228, 239);
-    const wxColour AccentColour(53, 120, 229);
-    const wxColour HighColour(22, 139, 88);
-
     wxFont InterfaceFont(int pointSize = 9, bool bold = false)
     {
         return wxFontInfo(pointSize).FaceName(wxT("Microsoft YaHei UI"))
@@ -21,7 +14,7 @@ namespace
     {
         auto* caption = new wxStaticText(parent, wxID_ANY, text);
         caption->SetFont(InterfaceFont(9, strong));
-        caption->SetForegroundColour(strong ? TextColour : SecondaryColour);
+        Theme::BindFg(caption, strong ? UiColor::Text : UiColor::TextSecondary);
         return caption;
     }
 
@@ -49,9 +42,8 @@ namespace
         {
             const bool high = text == wxT("1");
             value->SetFont(InterfaceFont(9, true));
-            value->SetForegroundColour(high ? HighColour : SecondaryColour);
-            value->GetParent()->SetBackgroundColour(high ?
-                wxColour(232, 247, 239) : wxColour(239, 243, 248));
+            Theme::BindFg(value, high ? UiColor::High : UiColor::TextSecondary);
+            Theme::BindBg(value->GetParent(), high ? UiColor::HighSoft : UiColor::CardBg);
             value->SetToolTip(text);
             value->GetParent()->Refresh();
         }
@@ -59,8 +51,8 @@ namespace
         {
             const bool status = name == wxT("状态");
             value->SetFont(InterfaceFont(9, status));
-            value->SetForegroundColour(status ? AccentColour : TextColour);
-            if (status) value->GetParent()->SetBackgroundColour(wxColour(234, 241, 255));
+            Theme::BindFg(value, status ? UiColor::Accent : UiColor::Text);
+            if (status) Theme::BindBg(value->GetParent(), UiColor::AccentSoft);
             value->SetToolTip(text);
         }
     }
@@ -76,13 +68,13 @@ namespace
 PropertyPanel::PropertyPanel(wxWindow* parent)
     : wxPanel(parent, wxID_ANY)
 {
-    SetBackgroundColour(PanelBackground);
-    SetForegroundColour(TextColour);
+    Theme::BindBg(this, UiColor::WindowBg);
+    Theme::BindFg(this, UiColor::Text);
     SetFont(InterfaceFont());
     // 标题、属性和参数使用同一个滚动区域，小窗口下所有控件仍可触达。
     m_viewport = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition,
         wxDefaultSize, wxHSCROLL | wxVSCROLL | wxBORDER_NONE);
-    m_viewport->SetBackgroundColour(PanelBackground);
+    Theme::BindBg(m_viewport, UiColor::WindowBg);
     m_viewport->SetScrollRate(FromDIP(8), FromDIP(8));
     m_viewport->SetMinSize(wxSize(0, 0));
     auto* root = new wxBoxSizer(wxVERTICAL);
@@ -91,23 +83,23 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     root->Add(heading, 0, wxEXPAND | wxALL, FromDIP(12));
 
     auto* header = new wxPanel(m_viewport);
-    header->SetBackgroundColour(CardBackground);
+    Theme::BindBg(header, UiColor::CardBg);
     auto* headerSizer = new wxBoxSizer(wxVERTICAL);
     headerSizer->Add(Caption(header, wxT("当前对象")), 0, wxEXPAND | wxALL, FromDIP(12));
     m_title = new wxStaticText(header, wxID_ANY, wxEmptyString,
         wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
     m_title->SetFont(InterfaceFont(10, true));
-    m_title->SetForegroundColour(AccentColour);
+    Theme::BindFg(m_title, UiColor::Accent);
     headerSizer->Add(m_title, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
     auto* divider = new wxPanel(header);
-    divider->SetBackgroundColour(DividerColour);
+    Theme::BindBg(divider, UiColor::Border);
     headerSizer->Add(divider, 0, wxEXPAND);
     divider->SetMinSize(wxSize(-1, FromDIP(1)));
     header->SetSizer(headerSizer);
     root->Add(header, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(10));
 
     m_content = new wxPanel(m_viewport);
-    m_content->SetBackgroundColour(CardBackground);
+    Theme::BindBg(m_content, UiColor::CardBg);
     m_grid = new wxFlexGridSizer(2, FromDIP(8), FromDIP(10));
     m_grid->AddGrowableCol(1, 1);
     auto* contentSizer = new wxBoxSizer(wxVERTICAL);
@@ -116,7 +108,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     root->Add(m_content, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
 
     m_textSettings = new wxPanel(m_viewport);
-    m_textSettings->SetBackgroundColour(CardBackground);
+    Theme::BindBg(m_textSettings, UiColor::CardBg);
     auto* textCardSizer = new wxBoxSizer(wxVERTICAL);
     textCardSizer->Add(Caption(m_textSettings, wxT("文本参数"), true),
         0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
@@ -126,7 +118,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     m_fontSize = new wxSpinCtrl(m_textSettings, wxID_ANY, wxEmptyString,
         wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 6, 96, 14);
     m_fontSize->SetFont(InterfaceFont());
-    m_fontSize->SetForegroundColour(TextColour);
+    Theme::BindFg(m_fontSize, UiColor::Text);
     m_fontSize->SetMinSize(FromDIP(wxSize(90, 30)));
     textSizer->Add(m_fontSize, 1, wxEXPAND);
     textCardSizer->Add(textSizer, 0, wxEXPAND | wxALL, FromDIP(12));
@@ -142,7 +134,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
             m_textFontSizeCallback(static_cast<int>(value));
     });
     m_gateSettings = new wxPanel(m_viewport);
-    m_gateSettings->SetBackgroundColour(CardBackground);
+    Theme::BindBg(m_gateSettings, UiColor::CardBg);
     auto* gateCardSizer = new wxBoxSizer(wxVERTICAL);
     gateCardSizer->Add(Caption(m_gateSettings, wxT("逻辑门参数"), true),
         0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
@@ -153,7 +145,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
         wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS,
         MultiInputGate::MinInputCount, MultiInputGate::MaxInputCount, 2);
     m_gateInputCount->SetFont(InterfaceFont());
-    m_gateInputCount->SetForegroundColour(TextColour);
+    Theme::BindFg(m_gateInputCount, UiColor::Text);
     m_gateInputCount->SetMinSize(FromDIP(wxSize(90, 30)));
     gateSizer->Add(m_gateInputCount, 1, wxEXPAND);
     gateCardSizer->Add(gateSizer, 0, wxEXPAND | wxALL, FromDIP(12));
@@ -171,7 +163,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
             m_gateInputCountCallback(static_cast<int>(count));
     });
     m_timingSettings = new wxPanel(m_viewport);
-    m_timingSettings->SetBackgroundColour(CardBackground);
+    Theme::BindBg(m_timingSettings, UiColor::CardBg);
     auto* timingSizer = new wxBoxSizer(wxVERTICAL);
     timingSizer->Add(Caption(m_timingSettings, wxT("时序与激励"), true),
         0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
@@ -211,8 +203,8 @@ void PropertyPanel::SetRows(const wxString& title,
             name->SetMinSize(wxSize(FromDIP(68), -1));
             const bool pinValue = row.first == wxT("当前值") ||
                 row.first.StartsWith(wxT("输入 ")) || row.first.StartsWith(wxT("输出 "));
-            if (row.first.StartsWith(wxT("输入 "))) name->SetForegroundColour(AccentColour);
-            if (row.first.StartsWith(wxT("输出 "))) name->SetForegroundColour(wxColour(197, 83, 95));
+            if (row.first.StartsWith(wxT("输入 "))) Theme::BindFg(name, UiColor::Accent);
+            if (row.first.StartsWith(wxT("输出 "))) Theme::BindFg(name, UiColor::OutputPin);
             const bool badge = pinValue || row.first == wxT("状态");
             wxWindow* valueParent = m_content;
             wxPanel* valueCell = nullptr;

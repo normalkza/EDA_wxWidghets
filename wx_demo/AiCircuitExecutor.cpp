@@ -66,6 +66,9 @@ wxRect ComponentBounds(const CircuitComponentData& component)
     if (type == "INPUT" || type == "OUTPUT") width = height = right = 40;
     else if (type == "NOT") { width = height = 40; right = 60; }
     else if (type == "COMPARATOR") width = right = 100;
+    else if (type == "COUNTER") { width = right = 120; height = 200; }
+    else if (type == "DFF" && (component.inputCount == 2 || component.inputCount == 4))
+    { width = 100; right = 110; height = component.inputCount == 4 ? 120 : 80; }
     else if (type == "AND" || type == "OR" || type == "NAND" || type == "NOR" || type == "XOR")
     {
         height = std::max(type == "AND" || type == "NAND" ? 80 : 120,

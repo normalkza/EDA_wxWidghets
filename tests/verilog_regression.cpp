@@ -14,6 +14,7 @@
 #include "VerilogRunner.h"
 #include "MainFrame.h"
 #include "MenuBar.h"
+#include "Theme.h"
 #include "Canvas.h"
 #include <wx/modalhook.h>
 #include "verilog_import_regression.h"
@@ -110,6 +111,18 @@ struct VerilogRegressionAccess
         auto frame = std::make_unique<VerilogFrame>(&owner); frame->Show();
         auto* document = frame->AddDocument(wxS("中文设计.v"), "module old;\nendmodule\n");
         Require(document && document->editor->GetModify(), "new template/generated code is unsaved");
+        Require(frame->GetMenuBar()->FindMenu(wxS("画布")) != wxNOT_FOUND, "merged editor retains apply-to-canvas menu");
+        const auto originalTheme = Theme::IsDark(); const auto originalCode = document->editor->GetText();
+        const auto originalGeneration = frame->m_generation;
+        for (bool dark : {true, false})
+        {
+            Theme::SetDark(dark, false); wxTheApp->ProcessPendingEvents();
+            Require(document->editor->StyleGetBackground(wxSTC_STYLE_DEFAULT) == Theme::Get(UiColor::Surface), "merged editor follows the active theme");
+            Require(frame->GetStatusBar()->GetForegroundColour() == Theme::Get(UiColor::Text), "merged editor status bar remains themed");
+            Require(document->editor->GetText() == originalCode && frame->m_generation == originalGeneration && document->editor->GetModify(),
+                "theme switching preserves unsaved Verilog source and revision");
+        }
+        Theme::SetDark(originalTheme, false); wxTheApp->ProcessPendingEvents();
         document->editor->Colourise(0, -1);
         Require(document->editor->GetLexer() == wxSTC_LEX_VERILOG && document->editor->GetStyleAt(0) == wxSTC_V_WORD,
             "actual native Verilog lexer highlights module keyword");
