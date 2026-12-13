@@ -99,8 +99,6 @@ MainFrame::MainFrame()
         }
 
         SetStatusText(wxT("KiCad 原理图已导出：") + path);
-        wxMessageBox(wxT("KiCad 原理图导出成功！\n\n") + path,
-            wxT("导出完成"), wxOK | wxICON_INFORMATION, this);
     }, ID_EXPORT_KICAD_SCHEMATIC);
 
 
@@ -167,12 +165,6 @@ MainFrame::MainFrame()
         }
 
         SetStatusText(wxT("KiCad 网表已导出：") + netlistPath);
-        wxMessageBox(
-            wxT("KiCad 网表导出成功！\n\n保存位置：\n") + netlistPath,
-            wxT("导出完成"),
-            wxOK | wxICON_INFORMATION,
-            this
-        );
         }, ID_EXPORT_KICAD_NETLIST);
 
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { SaveDocument(); }, wxID_SAVE);
@@ -323,8 +315,7 @@ MainFrame::MainFrame()
         event.Check(m_petPlugin.get() && m_petPlugin->IsShown());
     }, ID_HELP_COMPANION);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        wxMessageBox(wxT("数字电路编辑器\n\n逻辑电路绘制与实时模拟\n")
-            wxT("支持 XML 保存、元件旋转、正交连线与撤销。"),
+        wxMessageBox(wxT("数字电路编辑器\n电路设计与仿真"),
             wxT("关于"), wxOK | wxICON_INFORMATION, this);
         }, wxID_ABOUT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenAiAssistant(); }, ID_HELP_AI_ASSISTANT);
@@ -479,7 +470,7 @@ void MainFrame::StartTutorial()
     choices.Add(wxT("全加器教程"));
     choices.Add(wxT("半加器自动演示"));
     choices.Add(wxT("全加器自动演示"));
-    wxSingleChoiceDialog dialog(this, wxT("请选择要学习的教程："), wxT("新手教程"), choices);
+    wxSingleChoiceDialog dialog(this, wxT("选择教程或演示"), wxT("新手教程"), choices);
     if (dialog.ShowModal() != wxID_OK) return;
     if (!ConfirmDiscardChanges()) return;
     if (m_petPlugin.get()) m_petPlugin->SetPageVisible(false);
@@ -750,5 +741,5 @@ void MainFrame::LoadTimingExample()
     m_filePath.Clear();
     m_simulation->InvalidateDocument();
     UpdateDocumentTitle();
-    SetStatusText(wxT("已载入二分频示例，点击“运行”查看 CLK 与 Q_div2；双击时钟可修改参数。"));
+    SetStatusText(wxT("已载入二分频示例"));
 }

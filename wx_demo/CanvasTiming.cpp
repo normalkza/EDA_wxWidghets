@@ -110,26 +110,27 @@ bool Canvas::EditSelectedTimingParameters()
         period = addText(wxT("周期 (ns)"), wxString::Format("%lld", static_cast<long long>(original.clockPeriodNs)));
         high = addText(wxT("高电平时长 (ns)"), wxString::Format("%lld", static_cast<long long>(original.clockHighNs)));
         start = addText(wxT("首次跳变时间 (ns)"), wxString::Format("%lld", static_cast<long long>(original.clockStartNs)));
+        period->SetToolTip(wxT("完整周期；高、低电平各至少 1 ns。"));
+        high->SetToolTip(wxT("必须小于周期，且至少为 1 ns。"));
+        start->SetToolTip(wxT("首次跳变时间，允许为 0。"));
     }
     wxTextCtrl *counterMax = nullptr, *counterInitial = nullptr;
     if (original.type == "COUNTER")
     {
         counterMax = addText(wxT("计数上限 (1~15)"), wxString::Format("%d", original.counterMax));
         counterInitial = addText(wxT("初始值 (0~上限)"), wxString::Format("%d", original.counterInitial));
+        counterMax->SetToolTip(wxT("到达上限或 0 后循环计数，CARRY 表示到达边界。"));
+        counterInitial->SetToolTip(wxT("初始值不可超过计数上限。"));
+        edge->SetToolTip(wxT("CLR 高有效清零；EN、DIR 悬空为 1（加计数）。"));
     }
     if (original.type == "PROBE") label = addText(wxT("波形名称"), wxString::FromUTF8(original.probeLabel));
     root->Add(grid, 1, wxEXPAND | wxALL, FromDIP(20));
-    const wxString hint = original.type == "COUNTER" ?
-        wxT("4 位可逆计数器：CLK 上升/下降沿按 EN、DIR、LOAD 更新 Q0~Q3；CLR=1 异步清零。\nEN、DIR 悬空视为 1（计数/加计数）；到上限再加或到 0 再减时会回卷，CARRY 在到限/到 0 时为 1。") :
-        original.type == "CLOCK" ? wxT("整数纳秒；高、低电平持续时间均至少 1 ns。\n首次跳变可为 0，初值本身不产生边沿。") :
-        original.type == "DFF" && original.inputCount == 2 ?
-            wxT("理想 D 触发器：上升沿采样 D；Q 保持到下一次上升沿，QN 始终与 Q 互反。") :
-        original.type == "DFF" && original.inputCount == 4 ?
-            wxT("上升沿采样 D；Q 与 QN 互反。SET / CLR 为低有效异步控制端，悬空视为高电平；同时拉低时 CLR 优先。") :
-        original.type == "DFF" ? wxT("旧版 DFF：D / CLK / RESET → Q；RESET 为高有效异步复位。") :
-        original.type == "PROBE" ? wxT("连接 IN 引脚后，运行仿真查看该信号的波形。") :
-        wxT("这里设置保存的初值；仿真中点击 INPUT / BUTTON 可施加运行激励。");
-    root->Add(new wxStaticText(&dialog, wxID_ANY, hint), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(20));
+    if (initial)
+        initial->SetToolTip(original.type == "DFF" && original.inputCount == 4 ?
+            wxT("上升沿采样；SET、CLR 低有效，CLR 优先。") :
+            original.type == "DFF" && original.inputCount == 3 ?
+            wxT("RESET 高有效异步复位。") : wxT("保存到电路的初始电平。"));
+    if (label) label->SetToolTip(wxT("连接 IN 后，可在仿真中查看波形。"));
     root->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(12));
     dialog.SetSizerAndFit(root);
     dialog.CentreOnParent();

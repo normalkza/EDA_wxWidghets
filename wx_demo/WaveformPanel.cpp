@@ -60,7 +60,7 @@ WaveformPanel::WaveformPanel(wxWindow* parent)
     SetMinSize(FromDIP(wxSize(320, 170)));
 
     auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
-    auto* title = new wxStaticText(this, wxID_ANY, wxS("数字时序波形"));
+    auto* title = new wxStaticText(this, wxID_ANY, wxS("时序波形"));
     title->SetFont(wxFont(wxFontInfo(10).FaceName(wxS("Microsoft YaHei UI")).Bold()));
     Theme::BindFg(title, UiColor::Text);
     toolbar->Add(title, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(14));
@@ -77,13 +77,10 @@ WaveformPanel::WaveformPanel(wxWindow* parent)
     addButton(wxS("−"), wxS("缩小时间轴（Ctrl + 滚轮）"), [this] { Zoom(2); });
     addButton(wxS("＋"), wxS("放大时间轴（Ctrl + 滚轮）"), [this] { Zoom(.5L); });
     addButton(wxS("适配"), wxS("显示完整的已记录时间范围"), [this] { Fit(); });
-    addButton(wxS("清游标"), wxS("清除 A / B 测量游标"), [this] {
+    addButton(wxS("清除游标"), wxS("清除 A / B 测量游标"), [this] {
         m_cursorA.reset(); m_cursorB.reset(); UpdateCaption(); m_plot->Refresh(false);
     });
     toolbar->AddStretchSpacer();
-    auto* hint = new wxStaticText(this, wxID_ANY, wxS("左键 A · 右键 B"));
-    Theme::BindFg(hint, UiColor::TextSecondary);
-    toolbar->Add(hint, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
 
     m_plot = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
     m_plot->SetBackgroundStyle(wxBG_STYLE_PAINT);
@@ -301,7 +298,7 @@ void WaveformPanel::Paint(wxPaintEvent&)
     if (m_traces.empty())
     {
         dc.SetTextForeground(Secondary());
-        dc.DrawText(wxS("运行或步进仿真后显示波形；连接 PROBE 可命名观察信号。"),
+        dc.DrawText(wxS("暂无波形"),
             FromDIP(16), header + FromDIP(20));
         return;
     }

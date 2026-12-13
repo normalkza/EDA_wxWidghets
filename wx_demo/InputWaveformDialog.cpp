@@ -473,9 +473,6 @@ InputWaveformDialog::InputWaveformDialog(wxWindow* parent, Canvas* canvas)
     m_selectedRow = m_signals.empty() ? -1 : 0;
 
     auto* root = new wxBoxSizer(wxVERTICAL);
-    root->Add(new wxStaticText(this, wxID_ANY,
-        wxS("点击波形添加边沿，拖动边沿调整时间，双击精确输入，右键删除。")),
-        0, wxALL, FromDIP(10));
     auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
     toolbar->Add(new wxStaticText(this, wxID_ANY, wxS("时间单位")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     m_unitChoice = new wxChoice(this, wxID_ANY);
@@ -490,9 +487,10 @@ InputWaveformDialog::InputWaveformDialog(wxWindow* parent, Canvas* canvas)
     addButton(wxS("生成方波…"), [this](wxCommandEvent& event) { OnSquare(event); });
     addButton(wxS("生成脉冲…"), [this](wxCommandEvent& event) { OnPulse(event); });
     addButton(wxS("清空全部"), [this](wxCommandEvent& event) { OnClear(event); });
-    root->Add(toolbar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
+    root->Add(toolbar, 0, wxEXPAND | wxALL, FromDIP(10));
 
     m_editor = new WaveformEditCanvas(this, m_signals, m_durationNs, m_unit);
+    m_editor->SetToolTip(wxS("单击添加 · 拖动调整 · 双击编辑 · 右键删除"));
     m_editor->onSelectRow = [this](int row) { SetSelectedRow(row); };
     m_editor->onEdgesChanged = [this] { RefreshHints(); };
     root->Add(m_editor, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(10));
@@ -545,13 +543,13 @@ void InputWaveformDialog::RefreshHints()
 {
     if (m_signals.empty())
     {
-        m_hint->SetLabel(wxS("当前电路没有 INPUT 或 BUTTON。请先在画布上放置输入元件。"));
+        m_hint->SetLabel(wxS("暂无输入信号"));
         return;
     }
     const int row = std::clamp(m_selectedRow, 0, static_cast<int>(m_signals.size()) - 1);
     const auto& signal = m_signals[static_cast<std::size_t>(row)];
     const wxString name = wxString::FromUTF8(signal.type) + wxS(" #") + std::to_wstring(signal.id);
-    m_hint->SetLabel(wxString::Format(wxS("当前编辑：%s · %d 个边沿 · 初值 %d"),
+    m_hint->SetLabel(wxString::Format(wxS("%s · %d 个边沿 · 初值 %d"),
         name, static_cast<int>(signal.edges.size()), signal.initialHigh ? 1 : 0));
 }
 

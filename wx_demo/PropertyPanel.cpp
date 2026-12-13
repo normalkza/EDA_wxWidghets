@@ -78,19 +78,18 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     m_viewport->SetScrollRate(FromDIP(8), FromDIP(8));
     m_viewport->SetMinSize(wxSize(0, 0));
     auto* root = new wxBoxSizer(wxVERTICAL);
-    auto* heading = Caption(m_viewport, wxT("属性与状态"), true);
+    auto* heading = Caption(m_viewport, wxT("属性"), true);
     heading->SetFont(InterfaceFont(10, true));
     root->Add(heading, 0, wxEXPAND | wxALL, FromDIP(12));
 
     auto* header = new wxPanel(m_viewport);
     Theme::BindBg(header, UiColor::CardBg);
     auto* headerSizer = new wxBoxSizer(wxVERTICAL);
-    headerSizer->Add(Caption(header, wxT("当前对象")), 0, wxEXPAND | wxALL, FromDIP(12));
     m_title = new wxStaticText(header, wxID_ANY, wxEmptyString,
         wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
     m_title->SetFont(InterfaceFont(10, true));
     Theme::BindFg(m_title, UiColor::Accent);
-    headerSizer->Add(m_title, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    headerSizer->Add(m_title, 0, wxEXPAND | wxALL, FromDIP(12));
     auto* divider = new wxPanel(header);
     Theme::BindBg(divider, UiColor::Border);
     headerSizer->Add(divider, 0, wxEXPAND);
@@ -110,7 +109,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     m_textSettings = new wxPanel(m_viewport);
     Theme::BindBg(m_textSettings, UiColor::CardBg);
     auto* textCardSizer = new wxBoxSizer(wxVERTICAL);
-    textCardSizer->Add(Caption(m_textSettings, wxT("文本参数"), true),
+    textCardSizer->Add(Caption(m_textSettings, wxT("文本"), true),
         0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
     auto* textSizer = new wxBoxSizer(wxHORIZONTAL);
     textSizer->Add(Caption(m_textSettings, wxT("字号 (pt)")),
@@ -136,7 +135,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     m_gateSettings = new wxPanel(m_viewport);
     Theme::BindBg(m_gateSettings, UiColor::CardBg);
     auto* gateCardSizer = new wxBoxSizer(wxVERTICAL);
-    gateCardSizer->Add(Caption(m_gateSettings, wxT("逻辑门参数"), true),
+    gateCardSizer->Add(Caption(m_gateSettings, wxT("逻辑门"), true),
         0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
     auto* gateSizer = new wxBoxSizer(wxHORIZONTAL);
     gateSizer->Add(Caption(m_gateSettings, wxT("输入引脚数")),
@@ -165,10 +164,10 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
     m_timingSettings = new wxPanel(m_viewport);
     Theme::BindBg(m_timingSettings, UiColor::CardBg);
     auto* timingSizer = new wxBoxSizer(wxVERTICAL);
-    timingSizer->Add(Caption(m_timingSettings, wxT("时序与激励"), true),
+    timingSizer->Add(Caption(m_timingSettings, wxT("时序"), true),
         0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
     auto* editTiming = new wxButton(m_timingSettings, wxID_ANY, wxT("编辑时序参数…"));
-    editTiming->SetToolTip(wxT("编辑保存到文档的初始电平、时钟参数或探针名称。"));
+    editTiming->SetToolTip(wxT("编辑初值、时钟或探针名称。"));
     editTiming->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         if (m_editTimingCallback) m_editTimingCallback();
     });
@@ -249,6 +248,7 @@ void PropertyPanel::SetRows(const wxString& title,
             }
         }
     }
+    m_content->Show(!rows.empty());
     Layout();
     m_content->Layout();
     m_viewport->Layout();
@@ -265,28 +265,28 @@ void PropertyPanel::ShowTool(const wxString& type, int textPointSize, int gateIn
     {
         ShowTextSettings(textPointSize);
         SetRows(wxT("文本工具"), {
-            {wxT("状态"), wxT("等待绘制文本框")}
+            {wxT("状态"), wxT("待绘制")}
         });
         return;
     }
     if (type.IsEmpty())
     {
         SetRows(wxT("选择工具"), {
-            {wxT("状态"), wxT("未选中元件")}
+            {wxT("状态"), wxT("未选择")}
         });
         return;
     }
     if (type == "DELETE")
     {
         SetRows(wxT("删除工具"), {
-            {wxT("状态"), wxT("等待删除")}
+            {wxT("状态"), wxT("待删除")}
         });
         return;
     }
     if (type == "WIRE")
     {
         SetRows(wxT("连线工具"), {
-            {wxT("状态"), wxT("等待连线")}
+            {wxT("状态"), wxT("待连接")}
         });
         return;
     }
@@ -303,7 +303,7 @@ void PropertyPanel::ShowTool(const wxString& type, int textPointSize, int gateIn
         });
         return;
     }
-    SetRows(DisplayName(type), {{wxT("状态"), wxT("此元件尚不能放置")}});
+    SetRows(DisplayName(type), {{wxT("状态"), wxT("不可用")}});
 }
 
 void PropertyPanel::ShowComponent(const Component* component, int x, int y, int rotation)
@@ -319,7 +319,6 @@ void PropertyPanel::ShowComponent(const Component* component, int x, int y, int 
     if (component->SupportsVariableInputs())
         ShowGateSettings(static_cast<int>(component->inputs.size()));
     std::vector<std::pair<wxString, wxString>> rows = {
-        {wxT("状态"), wxT("已选中")},
         {wxT("X 坐标"), wxString::Format("%d", x)},
         {wxT("Y 坐标"), wxString::Format("%d", y)},
         {wxT("旋转角度"), wxString::Format(wxT("%d°"), rotation)},
@@ -348,9 +347,7 @@ void PropertyPanel::Clear()
     m_textSettings->Hide();
     m_gateSettings->Hide();
     m_timingSettings->Hide();
-    SetRows(wxT("未选中元件"), {
-        {wxT("状态"), wxT("等待选择")}
-    });
+    SetRows(wxT("未选择"), {});
 }
 
 void PropertyPanel::ShowTextSettings(int pointSize)
@@ -365,7 +362,6 @@ void PropertyPanel::ShowTextBox(const wxRect& rect, int pointSize)
     m_timingSettings->Hide();
     ShowTextSettings(pointSize);
     SetRows(wxT("文本框"), {
-        {wxT("状态"), wxT("已选中")},
         {wxT("X 坐标"), wxString::Format("%d", rect.x)},
         {wxT("Y 坐标"), wxString::Format("%d", rect.y)},
         {wxT("宽度"), wxString::Format("%d", rect.width)},

@@ -444,7 +444,7 @@ void PcbCanvas::ReportPosition(const wxPoint& screen)
 {
     if (!m_statusCallback) return;
     const auto world = ScreenToWorld(screen);
-    m_statusCallback(wxString::Format(wxT("X %.3f mm   Y %.3f mm   %.2f px/mm · 滚轮缩放，中键/右键平移，Home 适配"),
+    m_statusCallback(wxString::Format(wxT("X %.3f mm   Y %.3f mm   %.2f px/mm"),
         world.m_x, world.m_y, m_scale));
 }
 void PcbCanvas::OnMouse(wxMouseEvent& event)
@@ -507,7 +507,7 @@ void PcbCanvas::Draw(wxDC& buffer)
     if (!m_document)
     {
         gc->SetFont(wxFont(wxFontInfo(12).FaceName(wxT("Microsoft YaHei UI"))), Theme::Get(UiColor::PcbText));
-        gc->DrawText(wxT("导入 .kicad_pcb 后，在此查看 PCB 板图。"), FromDIP(28), FromDIP(32));
+        gc->DrawText(wxT("暂无板图"), FromDIP(28), FromDIP(32));
         return;
     }
     gc->Clip(0, 0, size.x, size.y);

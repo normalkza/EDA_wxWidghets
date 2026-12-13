@@ -29,7 +29,8 @@ SimulationPanel::SimulationPanel(wxWindow* parent, Canvas* canvas)
         buttons->Add(control, 0, wxRIGHT | wxBOTTOM, FromDIP(4));
         return control;
     };
-    m_run = button(wxT("▶ 运行 / 继续"), [this] { Run(); });
+    m_run = button(wxT("▶ 运行"), [this] { Run(); });
+    m_run->SetToolTip(wxT("开始或继续仿真（F8）"));
     m_pause = button(wxT("暂停"), [this] { Pause(); });
     m_stop = button(wxT("停止"), [this] { Stop(); });
     m_reset = button(wxT("复位"), [this] { Reset(); });
@@ -37,8 +38,8 @@ SimulationPanel::SimulationPanel(wxWindow* parent, Canvas* canvas)
     m_period = button(wxT("一个周期"), [this] { StepPeriod(); });
     m_csv = button(wxT("导出 CSV"), [this] { Export(false); });
     m_vcd = button(wxT("导出 VCD"), [this] { Export(true); });
-    button(wxT("限制设置"), [this] { Configure(); });
-    button(wxT("编辑输入波形"), [this] { EditWaveforms(); });
+    button(wxT("仿真设置"), [this] { Configure(); });
+    button(wxT("输入波形"), [this] { EditWaveforms(); });
     button(wxT("分频示例"), [this] { if (m_exampleCallback) m_exampleCallback(); });
     root->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(8));
     auto* settings = new wxBoxSizer(wxHORIZONTAL);
@@ -52,12 +53,12 @@ SimulationPanel::SimulationPanel(wxWindow* parent, Canvas* canvas)
     Theme::BindBg(m_stopTime, UiColor::Surface);
     Theme::BindFg(m_stopTime, UiColor::Text);
     settings->Add(m_stopTime, 0, wxRIGHT, FromDIP(12));
-    settings->Add(label(wxT("周期步进时钟")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+    settings->Add(label(wxT("步进时钟")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
     m_clock = new wxChoice(this, wxID_ANY);
     Theme::BindBg(m_clock, UiColor::Surface);
     Theme::BindFg(m_clock, UiColor::Text);
     m_clock->SetMinSize(FromDIP(wxSize(125, -1)));
-    m_clock->SetToolTip(wxT("选择用于“一个周期”步进的 CLOCK；未放置 CLOCK 时无可用选项。"));
+    m_clock->SetToolTip(wxT("“一个周期”使用的时钟源。"));
     settings->Add(m_clock, 0, wxRIGHT, FromDIP(12));
     m_state = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
     Theme::BindFg(m_state, UiColor::Text);
@@ -339,7 +340,7 @@ void SimulationPanel::EditWaveforms()
 void SimulationPanel::Configure()
 {
     Pause();
-    wxDialog dialog(this, wxID_ANY, wxT("数字仿真限制"));
+    wxDialog dialog(this, wxID_ANY, wxT("仿真设置"));
     dialog.SetBackgroundColour(Theme::Get(UiColor::WindowBg));
     dialog.SetForegroundColour(Theme::Get(UiColor::Text));
     auto config = m_canvas->ExportDocument().simulation;
@@ -348,7 +349,7 @@ void SimulationPanel::Configure()
     std::vector<wxTextCtrl*> inputs;
     const std::vector<std::pair<wxString, std::size_t>> rows{
         {wxT("最大事件数"), config.maxEvents}, {wxT("单时刻最大 delta"), config.maxDeltaCycles},
-        {wxT("最大波形样本总数"), config.maxTraceSamples}};
+        {wxT("最大样本数"), config.maxTraceSamples}};
     for (const auto& [name, value] : rows)
     {
         auto* nameText = new wxStaticText(&dialog, wxID_ANY, name);
@@ -357,12 +358,10 @@ void SimulationPanel::Configure()
         auto* input = new wxTextCtrl(&dialog, wxID_ANY, wxString::Format("%llu", static_cast<unsigned long long>(value)));
         input->SetBackgroundColour(Theme::Get(UiColor::Surface));
         input->SetForegroundColour(Theme::Get(UiColor::Text));
+        input->SetToolTip(wxT("达到上限时停止仿真并保留波形。"));
         grid->Add(input, 1, wxEXPAND); inputs.push_back(input);
     }
     root->Add(grid, 1, wxEXPAND | wxALL, FromDIP(20));
-    auto* hint = new wxStaticText(&dialog, wxID_ANY, wxT("达到上限将中止并保留完整有效记录，不淘汰旧样本。"));
-    hint->SetForegroundColour(Theme::Get(UiColor::Text));
-    root->Add(hint, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(20));
     root->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(12));
     dialog.SetSizerAndFit(root); dialog.CentreOnParent();
     dialog.Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {

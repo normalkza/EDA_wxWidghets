@@ -32,10 +32,8 @@ public:
             for (int y = 0; y < size.y; y += step) dc.DrawLine(0, y, size.x, y);
             dc.SetTextForeground(*wxWHITE);
             dc.SetFont(wxFontInfo(21).FaceName("Microsoft YaHei UI").Bold());
-            dc.DrawText(wxS("连接想法"), FromDIP(27), FromDIP(42));
-            dc.DrawText(wxS("构建电路"), FromDIP(27), FromDIP(82));
-            dc.SetFont(wxFontInfo(10).FaceName("Microsoft YaHei UI"));
-            dc.DrawText(wxS("设计 · 仿真 · AI 助手"), FromDIP(29), FromDIP(141));
+            dc.DrawText(wxS("数字电路"), FromDIP(27), FromDIP(42));
+            dc.DrawText(wxS("工作台"), FromDIP(27), FromDIP(82));
             dc.SetPen(wxPen(Theme::Get(UiColor::BrandLine), FromDIP(2)));
             dc.SetBrush(wxBrush(Theme::Get(UiColor::BrandAccent)));
             const int x = FromDIP(100), y = FromDIP(231), w = FromDIP(78), h = FromDIP(67);
@@ -50,7 +48,6 @@ public:
             dc.DrawText("&", x + FromDIP(27), y + FromDIP(17));
             dc.SetFont(wxFontInfo(9).FaceName("Microsoft YaHei UI"));
             dc.SetTextForeground(Theme::Get(UiColor::BrandText));
-            dc.DrawText(wxS("数字电路工作台"), FromDIP(29), size.y - FromDIP(45));
         });
     }
 };
@@ -81,38 +78,33 @@ StartupDialog::StartupDialog()
 
     auto* form = new wxBoxSizer(wxVERTICAL);
     form->AddStretchSpacer();
-    form->Add(Text(m_login, wxS("欢迎使用"), 23, true), 0, wxBOTTOM, FromDIP(10));
-    auto* subtitle = Text(m_login, wxS("登录你的电路工作台"), 10);
-    subtitle->SetForegroundColour(Theme::Get(UiColor::TextMuted));
-    form->Add(subtitle, 0, wxBOTTOM, FromDIP(28));
+    form->Add(Text(m_login, wxS("登录"), 23, true), 0, wxBOTTOM, FromDIP(28));
     form->Add(Text(m_login, wxS("用户名"), 10, true), 0, wxBOTTOM, FromDIP(7));
     m_username = new wxTextCtrl(m_login, wxID_ANY, wxEmptyString, wxDefaultPosition,
         FromDIP(wxSize(350, 36)), wxTE_PROCESS_ENTER);
-    m_username->SetHint(wxS("请输入用户名"));
     m_username->SetMaxLength(32);
     form->Add(m_username, 0, wxEXPAND | wxBOTTOM, FromDIP(17));
     form->Add(Text(m_login, "DeepSeek API Key", 10, true), 0, wxBOTTOM, FromDIP(7));
     m_key = new wxTextCtrl(m_login, wxID_ANY, wxEmptyString, wxDefaultPosition,
         FromDIP(wxSize(350, 36)), wxTE_PASSWORD | wxTE_PROCESS_ENTER);
-    m_key->SetHint(wxS("请输入 API Key"));
+    m_key->SetHint(wxS("填写 DeepSeek 密钥"));
+    m_key->SetToolTip(wxS("密钥仅在本次运行中使用，不写入工程文件。"));
     m_key->SetMaxLength(1024);
     form->Add(m_key, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
     auto* showKey = new wxCheckBox(m_login, wxID_ANY, wxS("显示密钥"));
     form->Add(showKey, 0, wxBOTTOM, FromDIP(9));
-    auto* privacy = Text(m_login, wxS("密钥仅用于本次运行，不保存到工程文件。"), 9);
-    privacy->SetForegroundColour(Theme::Get(UiColor::TextMuted));
-    form->Add(privacy, 0, wxBOTTOM, FromDIP(10));
     m_error = Text(m_login, wxEmptyString, 9);
     m_error->SetForegroundColour(Theme::Get(UiColor::Error));
     m_error->SetMinSize(FromDIP(wxSize(-1, 24)));
     form->Add(m_error, 0, wxEXPAND | wxBOTTOM, FromDIP(9));
-    auto* submit = new wxButton(m_login, wxID_ANY, wxS("登录并继续"), wxDefaultPosition, FromDIP(wxSize(-1, 42)));
+    auto* submit = new wxButton(m_login, wxID_ANY, wxS("登录"), wxDefaultPosition, FromDIP(wxSize(-1, 42)));
     submit->SetBackgroundColour(Theme::Get(UiColor::Accent));
     submit->SetForegroundColour(*wxWHITE);
     submit->SetDefault();
     form->Add(submit, 0, wxEXPAND);
-    auto* offline = new wxButton(m_login, wxID_ANY, wxS("无需 API，直接使用"), wxDefaultPosition,
+    auto* offline = new wxButton(m_login, wxID_ANY, wxS("离线使用"), wxDefaultPosition,
         FromDIP(wxSize(-1, 40)));
+    offline->SetToolTip(wxS("无需 API Key，可使用绘图、仿真和离线助手。"));
     form->Add(offline, 0, wxEXPAND | wxTOP, FromDIP(10));
     form->AddStretchSpacer();
     auto* formOuter = new wxBoxSizer(wxVERTICAL);
@@ -121,19 +113,15 @@ StartupDialog::StartupDialog()
 
     auto* welcome = new wxBoxSizer(wxVERTICAL);
     welcome->AddStretchSpacer();
-    auto* mark = Text(m_welcome, wxS("你好，新灵感"), 11, true);
-    mark->SetForegroundColour(Theme::Get(UiColor::Accent));
-    welcome->Add(mark, 0, wxBOTTOM, FromDIP(18));
     m_greeting = Text(m_welcome, wxS("欢迎来到工作台"), 22, true);
     welcome->Add(m_greeting, 0, wxBOTTOM, FromDIP(14));
-    welcome->Add(Text(m_welcome, wxS("让我们开始今天的电路设计。"), 11), 0, wxBOTTOM, FromDIP(35));
     m_progress = new wxGauge(m_welcome, wxID_ANY, 100, wxDefaultPosition, FromDIP(wxSize(350, 7)), wxGA_SMOOTH);
     welcome->Add(m_progress, 0, wxEXPAND | wxBOTTOM, FromDIP(15));
-    m_progressText = Text(m_welcome, wxS("正在准备 AI 助手…"), 10);
+    m_progressText = Text(m_welcome, wxS("正在准备…"), 10);
     m_progressText->SetForegroundColour(Theme::Get(UiColor::TextMuted));
-    m_progressText->SetMinSize(FromDIP(wxSize(-1, 53)));
+    m_progressText->SetMinSize(FromDIP(wxSize(-1, 24)));
     welcome->Add(m_progressText, 0, wxEXPAND | wxBOTTOM, FromDIP(20));
-    m_enter = new wxButton(m_welcome, wxID_ANY, wxS("进入工作区"), wxDefaultPosition, FromDIP(wxSize(-1, 40)));
+    m_enter = new wxButton(m_welcome, wxID_ANY, wxS("进入工作台"), wxDefaultPosition, FromDIP(wxSize(-1, 40)));
     welcome->Add(m_enter, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     auto* back = new wxButton(m_welcome, wxID_ANY, wxS("返回登录"));
     welcome->Add(back, 0, wxALIGN_CENTER);
@@ -150,7 +138,7 @@ StartupDialog::StartupDialog()
     outer->Add(brand, 0, wxEXPAND);
     outer->Add(pages, 1, wxEXPAND);
     SetSizer(outer);
-    SetSize(FromDIP(wxSize(810, 610)));
+    SetSize(FromDIP(wxSize(810, 560)));
     CentreOnScreen();
 
     submit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Login(); });
@@ -220,7 +208,7 @@ void StartupDialog::Login()
             if (success)
             {
                 m_key->Clear();
-                m_progressText->SetLabel(wxS("准备完成，即将进入工作区。"));
+                m_progressText->SetLabel(wxS("准备就绪"));
                 m_enter->Enable();
             }
             else
@@ -244,7 +232,7 @@ void StartupDialog::EnterOffline()
     m_key->Clear();
     ShowWelcome(username);
     m_ready = true; m_progress->SetValue(100); m_enter->Enable();
-    m_progressText->SetLabel(wxS("离线模式已就绪，即将进入工作区。"));
+    m_progressText->SetLabel(wxS("离线模式已就绪"));
 }
 
 void StartupDialog::ShowWelcome(const wxString& username)
@@ -253,7 +241,7 @@ void StartupDialog::ShowWelcome(const wxString& username)
     m_login->Hide(); m_welcome->Show();
     m_greeting->SetLabel(wxS("欢迎，") + wxControl::EscapeMnemonics(username));
     m_greeting->Wrap(FromDIP(350));
-    m_progressText->SetLabel(wxS("正在准备 AI 助手…"));
+    m_progressText->SetLabel(wxS("正在准备…"));
     m_progressText->SetForegroundColour(Theme::Get(UiColor::TextMuted));
     m_progress->SetValue(0); m_enter->Disable(); m_ready = false;
     SetTitle(wxS("欢迎 · 数字电路编辑器"));

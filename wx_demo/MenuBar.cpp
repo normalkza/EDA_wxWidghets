@@ -77,28 +77,28 @@ wxMenuBar* CreateMainMenuBar()
     menuBar->Append(wireMenu, wxT("连线"));
 
     auto* simulationMenu = new wxMenu();
-    simulationMenu->Append(ID_SIMULATE_RUN, wxT("运行 / 继续\tF8"));
+    simulationMenu->Append(ID_SIMULATE_RUN, wxT("运行\tF8"));
     simulationMenu->Append(ID_SIMULATE_PAUSE, wxT("暂停"));
     simulationMenu->Append(ID_SIMULATE_STOP, wxT("停止"));
-    simulationMenu->Append(ID_SIMULATE_EVALUATE, wxT("复位到初值\tF5"));
-    simulationMenu->Append(ID_SIMULATE_STEP, wxT("推进下一事件\tF7"));
-    simulationMenu->Append(ID_SIMULATE_PERIOD, wxT("推进所选时钟一个周期"));
+    simulationMenu->Append(ID_SIMULATE_EVALUATE, wxT("复位\tF5"));
+    simulationMenu->Append(ID_SIMULATE_STEP, wxT("下一事件\tF7"));
+    simulationMenu->Append(ID_SIMULATE_PERIOD, wxT("一个时钟周期"));
     simulationMenu->AppendSeparator();
     simulationMenu->Append(ID_SIMULATE_TOGGLE_INPUT, wxT("切换输入电平\tF6"));
-    simulationMenu->Append(ID_SIMULATE_EXAMPLE, wxT("载入 DFF 二分频示例"));
+    simulationMenu->Append(ID_SIMULATE_EXAMPLE, wxT("二分频示例"));
     simulationMenu->AppendSeparator();
-    simulationMenu->Append(ID_SIMULATE_WINDOW, wxT("在独立窗口打开仿真面板"));
+    simulationMenu->Append(ID_SIMULATE_WINDOW, wxT("仿真窗口"));
     menuBar->Append(simulationMenu, wxT("仿真"));
 
     auto* verilogMenu = new wxMenu();
     verilogMenu->Append(ID_VERILOG_EDITOR, wxS("代码编辑器…\tCtrl+Alt+V"));
-    verilogMenu->Append(ID_VERILOG_FROM_CANVAS, wxS("从当前画布生成 Verilog…"));
+    verilogMenu->Append(ID_VERILOG_FROM_CANVAS, wxS("从画布生成代码…"));
     menuBar->Append(verilogMenu, "Verilog");
 
     // 帮助菜单
     auto* helpMenu = new wxMenu();
     helpMenu->Append(ID_HELP_AI_ASSISTANT, wxT("AI 助手…"));
-    helpMenu->Append(ID_HELP_REPAIR_PET, wxS("修复桌宠依赖…"));
+    helpMenu->Append(ID_HELP_REPAIR_PET, wxS("修复桌宠…"));
     helpMenu->Append(ID_START_TUTORIAL, wxT("新手教程\tCtrl+T"));
     helpMenu->AppendSeparator();
     helpMenu->Append(wxID_HELP, wxT("快捷键\tF1"));
