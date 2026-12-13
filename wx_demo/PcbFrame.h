@@ -4,6 +4,7 @@
 #include <wx/timer.h>
 #include "PcbDocument.h"
 #include "PcbCanvas.h"
+#include "PcbAutoRouter.h"
 #include <future>
 #include <memory>
 #include <string>
@@ -38,6 +39,10 @@ private:
     void ChooseBoard();
     void OpenInKiCad();
     void SaveCopy();
+    void PreviewRoute();
+    void PreviewAllRoutes();
+    void ClearRoutePreview();
+    void SaveRoutedCopy();
     bool WriteCopy(const wxString& path, wxString& error) const;
     void PopulateLists();
     void PopulateNets();
@@ -58,9 +63,13 @@ private:
     wxStaticText* m_summary = nullptr;
     wxCheckBox* m_autoRefresh = nullptr;
     wxButton *m_importButton = nullptr, *m_reloadButton = nullptr, *m_openButton = nullptr, *m_copyButton = nullptr;
+    wxButton *m_routeButton = nullptr, *m_routeAllButton = nullptr;
+    wxButton *m_saveRouteButton = nullptr, *m_clearRouteButton = nullptr;
     wxTimer m_timer;
     std::future<LoadResult> m_pending;
     std::shared_ptr<const PcbDocument> m_document;
+    std::vector<PcbRouteProposal> m_routePreview;
+    int m_selectedNet = 0;
     std::vector<std::string> m_layerNames;
     std::string m_loadedStamp;
     std::string m_candidateStamp;

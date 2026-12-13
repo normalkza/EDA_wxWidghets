@@ -12,6 +12,9 @@ public:
     using Path = std::vector<wxPoint>;
     static Path Route(const wxPoint& output, const wxPoint& input, int gridSize = 20,
         const wxPoint& outputDirection = wxPoint(1, 0), const wxPoint& inputDirection = wxPoint(-1, 0));
+    static Path RouteAround(const wxPoint& output, const wxPoint& input,
+        const std::vector<wxRect>& obstacles, int gridSize = 20,
+        const wxPoint& outputDirection = wxPoint(1, 0), const wxPoint& inputDirection = wxPoint(-1, 0));
     static Path Reanchor(const Path& path, const wxPoint& output, const wxPoint& input, int gridSize = 20,
         const wxPoint& outputDirection = wxPoint(1, 0), const wxPoint& inputDirection = wxPoint(-1, 0));
     static Path MoveSegment(const Path& path, std::size_t segment, const wxPoint& delta, int gridSize = 20);

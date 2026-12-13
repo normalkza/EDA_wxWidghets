@@ -115,5 +115,33 @@ struct PcbWorkspaceRegressionAccess
             "disabling auto refresh leaves the imported snapshot stable");
         Require(frame->WriteCopy(copied, error) && Read(copied) == original + "\n\n\n" &&
             Read(source) == original + "\n\n\n\n", "copy exports the loaded snapshot and preserves newer source changes");
+
+        wxFileName multi(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() +
+            wxT("/../examples/autoroute_multi_validation.kicad_pcb"));
+        multi.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+        Require(frame->LoadBoard(multi.GetFullPath()), "load multi-network routing fixture in PCB workspace");
+        Finish(*frame);
+        int firstNet = 0, secondNet = 0;
+        for (const auto& [id, name] : frame->m_document->nets)
+        {
+            if (name == "MULTI_PAD") firstNet = id;
+            if (name == "SECOND_NET") secondNet = id;
+        }
+        Require(firstNet > 0 && secondNet > 0, "routing fixture exposes both network choices");
+        frame->SelectNet(firstNet); frame->PreviewRoute();
+        Require(frame->m_routePreview.size() == 2 && frame->m_saveRouteButton->IsEnabled(),
+            "selected three-pad network previews two paths");
+        frame->SelectNet(secondNet); frame->PreviewRoute();
+        Require(frame->m_routePreview.size() == 3 &&
+            frame->m_canvas->GetDocument()->tracks.size() > frame->m_document->tracks.size(),
+            "selected second network appends to the existing preview");
+        frame->ClearRoutePreview();
+        Require(frame->m_routePreview.empty() && frame->m_canvas->GetDocument() == frame->m_document,
+            "clearing preview restores the unchanged imported board");
+        frame->PreviewAllRoutes();
+        Require(frame->m_routePreview.size() == 3 && frame->m_routeAllButton->IsEnabled(),
+            "all-net command previews both networks in one pass");
+        Require(Read(multi.GetFullPath()) == frame->m_document->originalSource,
+            "routing previews never write the KiCad source file");
     }
 };
