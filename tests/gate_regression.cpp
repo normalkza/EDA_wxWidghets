@@ -41,6 +41,7 @@
 #include "PcbAutoRouter.h"
 #include "tutorial_merge_regression.h"
 #include "theme_regression.h"
+#include "rotation_button_regression.h"
 
 class TestApp : public wxApp
 {
@@ -911,6 +912,7 @@ int main(int argc, char** argv)
         TestLogic();
         TestCircuit();
         SimulationUiRegressionAccess::Run();
+        RotationButtonRegressionAccess::Run();
         TestInputWaveform();
         CounterRegression::Run();
         ThemeRegression::Run();
@@ -939,6 +941,7 @@ int main(int argc, char** argv)
             "custom input waveforms with unit-aware editing, persistence and scheduled replay; "
             "4-bit up/down counters with load, clear, carry, wrap and cascaded clocks; "
             "light/dark theme palettes, semantic colours and mode persistence; "
+            "toolbar clockwise/counter-clockwise rotation buttons wired to the canvas; "
             "independent snapshots, runtime/design separation and revision rejection; "
             "truth tables, pin resizing, hit bounds, drag/resize pixels, rotated pins and pixels, rotation clipboard/undo, "
             "editable wire segments and undo, view options, properties, fanout, propagation, disconnection and cycle rejection\n";

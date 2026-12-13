@@ -113,6 +113,7 @@ private:
     friend struct CanvasTimingRegressionAccess;
     friend struct CanvasAiRegressionAccess;
     friend struct CanvasTutorialRegressionAccess;
+    friend struct RotationButtonRegressionAccess;
     void MarkModified(bool textTransform = false);
     void RefreshModifiedState();
     void UndoText(wxTextCtrl& editor);

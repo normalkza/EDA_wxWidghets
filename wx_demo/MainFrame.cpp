@@ -273,8 +273,11 @@ MainFrame::MainFrame()
         }, ID_COMPONENT_ROTATE_CCW);
     for (int id : {ID_COMPONENT_ROTATE_CW, ID_COMPONENT_ROTATE_CCW})
     {
-        Bind(wxEVT_UPDATE_UI, [canvas](wxUpdateUIEvent& event) {
-            event.Enable(canvas->HasSelectedComponent());
+        Bind(wxEVT_UPDATE_UI, [this, canvas](wxUpdateUIEvent& event) {
+            const bool hasSelection = canvas->HasSelectedComponent();
+            event.Enable(hasSelection);
+            // 选中元件后，工具栏的旋转/删除按钮用强调色提示当前可用。
+            UpdateMainToolBarSelectionHighlight(GetToolBar(), hasSelection);
             }, id);
     }
     Bind(wxEVT_MENU, [canvas](wxCommandEvent&) {
