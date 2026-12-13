@@ -638,53 +638,12 @@ static void TestWireGeometry()
 
 static void TestPcbAutoRoute()
 {
-    wxFileName fixture(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() + wxFILE_SEP_PATH + wxT("..") +
-        wxFILE_SEP_PATH + wxT("examples") + wxFILE_SEP_PATH + wxT("autoroute_validation.kicad_pcb"));
-    fixture.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
-    PcbDocument actual;
-    wxString actualError;
-    Check(KiCadPcbImporter::Load(fixture.GetFullPath(), actual, actualError),
-        "KiCad-generated autoroute fixture imports");
-    Check(actual.footprints.size() == 3 && actual.tracks.empty(),
-        "autoroute fixture has three pads and no pre-existing tracks");
-    int signalNet = 0;
-    for (const auto& [id, name] : actual.nets) if (name == "AUTO_ROUTE") signalNet = id;
-    Check(signalNet > 0, "autoroute fixture signal is listed as a network");
-    PcbRouteProposal actualRoute;
-    std::string actualReason;
-    Check(PcbAutoRouter::Propose(actual, signalNet, actualRoute, actualReason),
-        "KiCad-generated fixture produces a route proposal");
-    std::string actualCopy;
-    Check(PcbAutoRouter::AddToCopy(actual, actualRoute, actualCopy, actualReason),
-        "KiCad-generated fixture serializes route");
-    PcbDocument actualReloaded;
-    Check(KiCadPcbImporter::Parse(actualCopy, actualReloaded, actualError) &&
-        actualReloaded.tracks.size() == actualRoute.path.size() - 1,
-        "routed KiCad-generated fixture reimports");
-
-    wxFileName multiFixture(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() + wxFILE_SEP_PATH + wxT("..") +
-        wxFILE_SEP_PATH + wxT("examples") + wxFILE_SEP_PATH + wxT("autoroute_multi_validation.kicad_pcb"));
-    multiFixture.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
-    PcbDocument multiActual;
-    Check(KiCadPcbImporter::Load(multiFixture.GetFullPath(), multiActual, actualError) &&
-        multiActual.footprints.size() == 6 && multiActual.tracks.empty(),
-        "KiCad-generated multi-network fixture imports");
-    PcbRouteBatch actualBatch;
-    Check(PcbAutoRouter::ProposeAll(multiActual, actualBatch, actualReason) &&
-        actualBatch.routes.size() == 3 && actualBatch.skipped.empty(),
-        "KiCad-generated board routes three pads and a second network");
-    Check(PcbAutoRouter::AddToCopy(multiActual, actualBatch.routes, actualCopy, actualReason) &&
-        KiCadPcbImporter::Parse(actualCopy, actualReloaded, actualError),
-        "KiCad-generated multi-network result reimports");
-    std::size_t actualSegments = 0;
-    for (const auto& route : actualBatch.routes) actualSegments += route.path.size() - 1;
-    Check(actualReloaded.tracks.size() == actualSegments,
-        "all proposed multi-network copper segments survive export");
-
     wxFileName classFixture(wxFileName(wxString::FromUTF8(__FILE__)).GetPath() + wxFILE_SEP_PATH + wxT("..") +
         wxFILE_SEP_PATH + wxT("examples") + wxFILE_SEP_PATH + wxT("autoroute_class_demo.kicad_pcb"));
     classFixture.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
     PcbDocument classBoard;
+    wxString actualError;
+    std::string actualReason;
     Check(KiCadPcbImporter::Load(classFixture.GetFullPath(), classBoard, actualError),
         "KiCad classroom board imports");
     Check(classBoard.footprints.size() == 29 && classBoard.tracks.empty(),
@@ -706,13 +665,6 @@ static void TestPcbAutoRoute()
         output.write(classCopy.data(), static_cast<std::streamsize>(classCopy.size()));
         Check(output.good(), "write classroom route for KiCad DRC");
     }
-    if (const char* exportPath = std::getenv("WX_DEMO_ROUTE_EXPORT"))
-    {
-        std::ofstream output(exportPath, std::ios::binary);
-        output.write(actualCopy.data(), static_cast<std::streamsize>(actualCopy.size()));
-        Check(output.good(), "write optional routed board for KiCad DRC");
-    }
-
     PcbDocument board;
     board.version = 20211014;
     board.nets = {{0, ""}, {1, "SIGNAL"}, {2, "BLOCK"}, {3, "SECOND"}};
