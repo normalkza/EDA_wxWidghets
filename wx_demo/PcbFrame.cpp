@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "PcbFrame.h"
 #include "KiCadPcbImporter.h"
 #include <wx/checklst.h>
@@ -52,12 +53,12 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     : wxFrame(parent, wxID_ANY, wxT("KiCad PCB 工作区"), wxDefaultPosition, wxSize(1300, 860)), m_timer(this)
 {
     SetMinSize(FromDIP(wxSize(850, 600)));
-    SetBackgroundColour(wxColour(243, 246, 251));
+    Theme::BindBg(this, UiColor::WindowBg);
     SetFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI")));
     CreateStatusBar(2);
     int widths[]{-1, FromDIP(260)};
     GetStatusBar()->SetStatusWidths(2, widths);
-    SetStatusText(wxT("滚轮缩放 · 中键/右键拖动平移 · 单击对象查看属性"));
+    SetStatusText(wxT("就绪"));
     auto* root = new wxBoxSizer(wxVERTICAL);
     auto* tools = new wxWrapSizer(wxHORIZONTAL, wxREMOVE_LEADING_SPACES);
     auto button = [&](const wxString& label, auto action) {
@@ -69,7 +70,8 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     m_importButton = button(wxT("导入 PCB…"), [this] { ChooseBoard(); });
     m_reloadButton = button(wxT("刷新源文件"), [this] { if (m_document) LoadBoard(m_document->sourcePath); });
     m_openButton = button(wxT("在 KiCad 中打开"), [this] { OpenInKiCad(); });
-    m_copyButton = button(wxT("原样另存为…"), [this] { SaveCopy(); });
+    m_copyButton = button(wxT("另存快照…"), [this] { SaveCopy(); });
+    m_copyButton->SetToolTip(wxT("保存当前已导入板图的副本。"));
     m_routeButton = button(wxT("为所选网络自动布线"), [this] { PreviewRoute(); });
     m_routeAllButton = button(wxT("自动布线所有网络"), [this] { PreviewAllRoutes(); });
     m_saveRouteButton = button(wxT("另存布线板图…"), [this] { SaveRoutedCopy(); });
@@ -78,11 +80,12 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     button(wxT("＋"), [this] { m_canvas->Zoom(1.4); });
     button(wxT("－"), [this] { m_canvas->Zoom(1 / 1.4); });
     button(wxT("清除高亮"), [this] { m_canvas->SetHighlightedNet(std::nullopt); });
-    m_autoRefresh = new wxCheckBox(this, wxID_ANY, wxT("KiCad 保存后自动刷新"));
+    m_autoRefresh = new wxCheckBox(this, wxID_ANY, wxT("自动刷新"));
+    m_autoRefresh->SetToolTip(wxT("同步 KiCad 中已保存的更改。"));
     m_autoRefresh->SetValue(true);
     tools->Add(m_autoRefresh, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxBOTTOM, FromDIP(5));
     root->Add(tools, 0, wxEXPAND | wxALL, FromDIP(10));
-    m_summary = new wxStaticText(this, wxID_ANY, wxT("导入 .kicad_pcb 查看板层、封装、焊盘、走线、过孔与网络。源文件保持只读。"));
+    m_summary = new wxStaticText(this, wxID_ANY, wxT("未导入 PCB"));
     root->Add(m_summary, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
     auto* split = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
     auto* sidebar = new wxPanel(split);
@@ -124,11 +127,12 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     side->Add(notebook, 1, wxEXPAND);
     side->Add(new wxStaticText(sidebar, wxID_ANY, wxT("对象属性（毫米）")), 0, wxALL, FromDIP(8));
     m_inspector = new wxTextCtrl(sidebar, wxID_ANY,
-        wxT("单击焊盘、走线或过孔查看属性与所属网络。\n可布线所选网络，或连续布线所有可处理网络；结果先预览，再另存板图。"),
+        wxT("未选择对象"),
         wxDefaultPosition, FromDIP(wxSize(-1, 185)), wxTE_MULTILINE | wxTE_READONLY);
     side->Add(m_inspector, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
     sidebar->SetSizer(side);
     m_canvas = new PcbCanvas(split);
+    m_canvas->SetToolTip(wxT("滚轮缩放 · 中键或右键平移 · 单击查看属性"));
     m_canvas->SetSelectionCallback([this](const PcbSelection& selection) { ShowSelection(selection); });
     m_canvas->SetStatusCallback([this](const wxString& message) { SetStatusText(message, 1); });
     split->SetMinimumPaneSize(FromDIP(200)); split->SetSashGravity(0);
@@ -182,7 +186,7 @@ bool PcbFrame::LoadBoard(const wxString& path, bool automatic)
     if (m_pending.valid()) return false;
     if (path.empty()) return false;
     SetLoading(true);
-    SetStatusText(wxT("正在导入 PCB，原有板图保留至加载成功…"));
+    SetStatusText(wxT("正在导入 PCB…"));
     try
     {
         m_pending = std::async(std::launch::async, [path, automatic] {
@@ -248,18 +252,17 @@ void PcbFrame::Commit(LoadResult result)
         static_cast<unsigned long long>(m_document->tracks.size()), static_cast<unsigned long long>(m_document->vias.size())));
     m_report->ChangeValue(wxT("源文件：") + m_document->sourcePath +
         wxString::Format(wxT("\n格式版本：%d\n\n"), m_document->version) +
-        wxT("导入、另存快照均不修改 KiCad 源文件。联动读取已保存的文件；KiCad 中未保存的更改不会同步。\n") +
-        wxT("可为多焊盘网络生成单层路径，也可连续布线多个网络；失败的网络会列在报告中。复杂板框、覆铜等情况请在 KiCad 中处理；导出后请运行 KiCad DRC。\n"));
+        wxT("源文件只读；可预览自动布线并另存新板图。导出后请在 KiCad 中运行 DRC。\n"));
     if (m_document->nets.size() > 5000 || m_document->footprints.size() > 5000)
-        m_report->AppendText(wxT("\n网络/元件列表每次最多显示 5000 项，请使用搜索缩小范围；板图数据和绘制不受此列表上限影响。\n"));
-    if (m_document->warnings.empty()) m_report->AppendText(wxT("\n没有导入警告。"));
+        m_report->AppendText(wxT("\n列表最多显示 5000 项，可搜索筛选。\n"));
+    if (m_document->warnings.empty()) m_report->AppendText(wxT("\n无警告"));
     else
     {
         m_report->AppendText(wxT("\n导入提示：\n"));
         for (const auto& warning : m_document->warnings) m_report->AppendText(wxT("• ") + Utf8(warning) + "\n");
     }
-    m_inspector->ChangeValue(wxT("导入成功。点击对象检查位置、图层、网络和封装信息；选择“网络”页中的条目可高亮整条网络。"));
-    Report(result.automatic ? wxT("已同步 KiCad 保存后的最新板图。") : wxT("PCB 导入完成。"), false);
+    m_inspector->ChangeValue(wxT("未选择对象"));
+    Report(result.automatic ? wxT("已同步") : wxT("已导入 PCB"), false);
     SetLoading(false); Layout();
 }
 
@@ -336,7 +339,7 @@ void PcbFrame::SelectNet(int id)
     m_canvas->SetHighlightedNet(id == 0 ? std::nullopt : std::optional<int>(id));
     m_inspector->ChangeValue(wxT("网络：") + NetName(*m_document, id) +
         wxString::Format(wxT("\n网络编号：%d\n"), id) +
-        (id == 0 ? wxT("0 代表未连接对象，不会作为共同网络高亮。") : wxT("同一网络的焊盘、走线和过孔已高亮。")));
+        (id == 0 ? wxT("未连接") : wxT("已高亮")));
 }
 
 void PcbFrame::PreviewRoute()

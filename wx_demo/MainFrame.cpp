@@ -1,9 +1,11 @@
 #include "MainFrame.h"
+#include "Theme.h"
 #include "AiAssistantDialog.h"
 #include "PetWebView.h"
 #include "MenuBar.h"
 #include "ToolBar.h"
 #include "Toolbox.h"
+#include "ThemedSplitter.h"
 #include "Canvas.h"
 #include "PropertyPanel.h"
 #include "SelectionState.h"
@@ -32,27 +34,21 @@ MainFrame::MainFrame()
     : wxFrame(nullptr, wxID_ANY, wxT("数字电路编辑器"),
         wxDefaultPosition, wxSize(1400, 900))
 {
-    const wxColour background(243, 246, 251);
-    const wxColour text(36, 50, 71);
-    const wxColour secondary(100, 116, 139);
-    const wxColour divider(220, 228, 239);
     const wxFont uiFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI")));
     SetFont(uiFont);
-    SetBackgroundColour(background);
-    SetForegroundColour(text);
+    Theme::BindBg(this, UiColor::WindowBg);
+    Theme::BindFg(this, UiColor::Text);
     SetMenuBar(CreateMainMenuBar());
 
     auto* status = CreateStatusBar();
     status->SetFont(uiFont);
-    status->SetBackgroundColour(*wxWHITE);
-    status->SetForegroundColour(secondary);
+    Theme::BindBg(status, UiColor::Surface);
+    Theme::BindFg(status, UiColor::TextSecondary);
     SetMinSize(FromDIP(wxSize(800, 600)));
-    auto* workspace = new wxSplitterWindow(this, wxID_ANY,
-        wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-    auto* sidebar = new wxSplitterWindow(workspace, wxID_ANY,
-        wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-    workspace->SetBackgroundColour(divider);
-    sidebar->SetBackgroundColour(divider);
+    auto* workspace = new ThemedSplitter(this, wxSP_LIVE_UPDATE);
+    auto* sidebar = new ThemedSplitter(workspace, wxSP_LIVE_UPDATE);
+    Theme::BindBg(workspace, UiColor::Border);
+    Theme::BindBg(sidebar, UiColor::Border);
     auto* toolbox = new Toolbox(sidebar);
     auto* properties = new PropertyPanel(sidebar);
     auto* editor = new wxPanel(workspace, wxID_ANY);
@@ -103,8 +99,6 @@ MainFrame::MainFrame()
         }
 
         SetStatusText(wxT("KiCad 原理图已导出：") + path);
-        wxMessageBox(wxT("KiCad 原理图导出成功！\n\n") + path,
-            wxT("导出完成"), wxOK | wxICON_INFORMATION, this);
     }, ID_EXPORT_KICAD_SCHEMATIC);
 
 
@@ -171,12 +165,6 @@ MainFrame::MainFrame()
         }
 
         SetStatusText(wxT("KiCad 网表已导出：") + netlistPath);
-        wxMessageBox(
-            wxT("KiCad 网表导出成功！\n\n保存位置：\n") + netlistPath,
-            wxT("导出完成"),
-            wxOK | wxICON_INFORMATION,
-            this
-        );
         }, ID_EXPORT_KICAD_NETLIST);
 
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { SaveDocument(); }, wxID_SAVE);
@@ -270,6 +258,12 @@ MainFrame::MainFrame()
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) {
         event.Check(m_showProperties);
         }, ID_VIEW_PROPERTIES);
+    Bind(wxEVT_MENU, [](wxCommandEvent&) {
+        Theme::Toggle();
+        }, ID_VIEW_DARK_MODE);
+    Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) {
+        event.Check(Theme::IsDark());
+        }, ID_VIEW_DARK_MODE);
 
     Bind(wxEVT_MENU, [canvas](wxCommandEvent&) {
         canvas->RotateSelection(90);
@@ -321,8 +315,7 @@ MainFrame::MainFrame()
         event.Check(m_petPlugin.get() && m_petPlugin->IsShown());
     }, ID_HELP_COMPANION);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        wxMessageBox(wxT("数字电路编辑器\n\n逻辑电路绘制与实时模拟\n")
-            wxT("支持 XML 保存、元件旋转、正交连线与撤销。"),
+        wxMessageBox(wxT("数字电路编辑器\n电路设计与仿真"),
             wxT("关于"), wxOK | wxICON_INFORMATION, this);
         }, wxID_ABOUT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenAiAssistant(); }, ID_HELP_AI_ASSISTANT);
@@ -398,7 +391,8 @@ MainFrame::~MainFrame()
 void MainFrame::OpenVerilog(bool fromCanvas)
 {
     if (m_aiClosePending) return;
-    if (!m_verilog.get()) m_verilog = new VerilogFrame(this);
+    if (m_tutorialManager) m_tutorialManager->CancelTutorial();
+    if (!m_verilog.get()) m_verilog = new VerilogFrame(this, m_canvas);
     if (fromCanvas)
     {
         wxString error;
@@ -476,7 +470,7 @@ void MainFrame::StartTutorial()
     choices.Add(wxT("全加器教程"));
     choices.Add(wxT("半加器自动演示"));
     choices.Add(wxT("全加器自动演示"));
-    wxSingleChoiceDialog dialog(this, wxT("请选择要学习的教程："), wxT("新手教程"), choices);
+    wxSingleChoiceDialog dialog(this, wxT("选择教程或演示"), wxT("新手教程"), choices);
     if (dialog.ShowModal() != wxID_OK) return;
     if (!ConfirmDiscardChanges()) return;
     if (m_petPlugin.get()) m_petPlugin->SetPageVisible(false);
@@ -747,5 +741,5 @@ void MainFrame::LoadTimingExample()
     m_filePath.Clear();
     m_simulation->InvalidateDocument();
     UpdateDocumentTitle();
-    SetStatusText(wxT("已载入二分频示例，点击“运行”查看 CLK 与 Q_div2；双击时钟可修改参数。"));
+    SetStatusText(wxT("已载入二分频示例"));
 }

@@ -14,6 +14,10 @@
 #include "VerilogRunner.h"
 #include "MainFrame.h"
 #include "MenuBar.h"
+#include "Theme.h"
+#include "Canvas.h"
+#include <wx/modalhook.h>
+#include "verilog_import_regression.h"
 
 namespace fs = std::filesystem;
 class VerilogTestApp final : public wxApp { public: bool OnInit() override { return true; } };
@@ -62,11 +66,63 @@ template<typename Predicate> bool Until(Predicate predicate)
 }
 struct VerilogRegressionAccess
 {
+    static void CanvasBridge(wxWindow& owner)
+    {
+        auto* canvas=new Canvas(&owner); canvas->SetSize(1400,900);
+        CircuitDocument original;original.formatVersion=3;
+        original.components={{1,"INPUT",60,80,0},{2,"INPUT",60,250,0},{3,"AND",300,100,2},{4,"OUTPUT",600,100,1}};
+        original.wires={{1,0,3,0,{}},{2,0,3,1,{}},{3,0,4,0,{}}};wxString error;
+        Require(canvas->ImportDocument(original,error),"canvas bridge initial document");
+        const auto identity=canvas->GetDocumentIdentity();
+        auto frame=std::make_unique<VerilogFrame>(&owner,canvas); frame->Show();
+        Require(frame->AddFromCircuit(original,error),"canvas bridge exports code");
+        auto* document=frame->Current();auto code=document->editor->GetText();code.Replace(" & "," | ");document->editor->SetText(code);
+        struct Confirm final:wxModalDialogHook {
+            int answer=wxID_NO,seen=0; std::function<void()> during;
+            int Enter(wxDialog* dialog) override {
+                if(dialog->GetTitle()==wxS("应用 Verilog 到画布")){++seen;if(during)during();return answer;}
+                throw std::runtime_error("unexpected modal dialog in canvas bridge test");
+            }
+        } confirm;confirm.Register();
+        const auto revision=canvas->GetDocumentRevision();frame->ApplyToCanvas();
+        Require(confirm.seen==1 && canvas->GetDocumentRevision()==revision,"cancelling apply preserves canvas");
+        confirm.answer=wxID_YES;frame->ApplyToCanvas();
+        Require(confirm.seen==2 && verilog_import_regression::Part(canvas->ExportDocument(),3).type=="OR" && canvas->CanUndo() && canvas->IsModified(),"native apply button updates logic as an undoable dirty edit");
+        Require(canvas->GetDocumentIdentity()==identity && canvas->Undo() && verilog_import_regression::Part(canvas->ExportDocument(),3).type=="AND","one canvas undo restores pre-import circuit");
+        confirm.during=[&]{auto configuration=canvas->ExportDocument().simulation;configuration.stopTimeNs=2000;Require(canvas->SetSimulationConfig(configuration,error),"test concurrent canvas edit");};
+        frame->ApplyToCanvas();
+        Require(verilog_import_regression::Part(canvas->ExportDocument(),3).type=="AND" && frame->m_output->GetValue().Contains(wxS("已经更改")),"canvas change during confirmation rejects stale conversion");
+        confirm.during=[&]{document->editor->AppendText("\n// edited during confirmation\n");};frame->ApplyToCanvas();
+        Require(verilog_import_regression::Part(canvas->ExportDocument(),3).type=="AND" && frame->m_output->GetValue().Contains(wxS("已经更改")),"code change during confirmation rejects stale conversion");
+        confirm.during={};
+        document->editor->SetText("module circuit_top(input a,output y); assign y=unknown; endmodule");
+        const auto invalidRevision=canvas->GetDocumentRevision();frame->ApplyToCanvas();
+        Require(canvas->GetDocumentRevision()==invalidRevision && !frame->m_lastResult.diagnostics.empty(),"invalid code leaves real canvas untouched and reports diagnostic");
+        canvas->ClearDocument();Require(canvas->GetDocumentIdentity()!=identity,"new canvas invalidates prior source binding");
+        document->editor->SetText(code);VerilogImport::Result fresh;
+        Require(frame->PrepareCanvas("circuit_top",fresh,error) && !fresh.link.exportedNames,"old source binding is not reused for a new canvas document");
+        Require(frame->AddFromCircuit(original,error),"repeated export adds independent source");
+        std::vector<VerilogImport::Module> modules;
+        Require(VerilogImport::ListModules(frame->CanvasSources(),modules,error) && modules.size()==2,"repeated canvas exports have unique module names");
+        for(const auto& item:frame->m_documents)item->editor->SetSavePoint();frame.reset();canvas->Destroy();
+    }
     static void Editor(wxWindow& owner, const wxString& executable, const wxString& folder)
     {
         auto frame = std::make_unique<VerilogFrame>(&owner); frame->Show();
         auto* document = frame->AddDocument(wxS("中文设计.v"), "module old;\nendmodule\n");
         Require(document && document->editor->GetModify(), "new template/generated code is unsaved");
+        Require(frame->GetMenuBar()->FindMenu(wxS("画布")) != wxNOT_FOUND, "merged editor retains apply-to-canvas menu");
+        const auto originalTheme = Theme::IsDark(); const auto originalCode = document->editor->GetText();
+        const auto originalGeneration = frame->m_generation;
+        for (bool dark : {true, false})
+        {
+            Theme::SetDark(dark, false); wxTheApp->ProcessPendingEvents();
+            Require(document->editor->StyleGetBackground(wxSTC_STYLE_DEFAULT) == Theme::Get(UiColor::Surface), "merged editor follows the active theme");
+            Require(frame->GetStatusBar()->GetForegroundColour() == Theme::Get(UiColor::Text), "merged editor status bar remains themed");
+            Require(document->editor->GetText() == originalCode && frame->m_generation == originalGeneration && document->editor->GetModify(),
+                "theme switching preserves unsaved Verilog source and revision");
+        }
+        Theme::SetDark(originalTheme, false); wxTheApp->ProcessPendingEvents();
         document->editor->Colourise(0, -1);
         Require(document->editor->GetLexer() == wxSTC_LEX_VERILOG && document->editor->GetStyleAt(0) == wxSTC_V_WORD,
             "actual native Verilog lexer highlights module keyword");
@@ -100,6 +156,7 @@ struct VerilogRegressionAccess
 
 void RealTools(const wxString& compiler, const wxString& folder)
 {
+    verilog_import_regression::RealSemantics(compiler);
     std::atomic_bool cancelled{false};
     VerilogRunner::Request request;
     request.compiler = compiler; request.runtime = VerilogRunner::FindTool("vvp.exe", compiler);
@@ -157,6 +214,7 @@ int wmain(int argc, wchar_t** argv)
     delete wxLog::SetActiveTarget(new wxLogStderr()); int status = 0;
     try
     {
+        verilog_import_regression::Run();
         auto files = std::make_shared<VerilogRunner::TemporaryWorkspace>();
         const auto source = wxFileName(files->Path(), wxS("设计 & 测试.v")).GetFullPath();
         wxString error, read;
@@ -198,7 +256,8 @@ int wmain(int argc, wchar_t** argv)
         result = VerilogRunner::Run(request, cancelled); stop.join(); Require(result.cancelled && !result.success, "cancellation terminates the owned process job");
         if (!realCompiler.empty()) RealTools(realCompiler, files->Path());
         auto owner = std::make_unique<wxFrame>(nullptr, wxID_ANY, "Verilog checks", wxDefaultPosition, wxSize(1200, 900));
-        owner->Show(); VerilogRegressionAccess::Editor(*owner, executable, files->Path()); owner.reset();
+        owner->Show(); VerilogRegressionAccess::Editor(*owner, executable, files->Path());
+        VerilogRegressionAccess::CanvasBridge(*owner); owner.reset();
         auto main = std::make_unique<MainFrame>();
         Require(main->GetMenuBar()->FindItem(ID_VERILOG_EDITOR) && main->GetMenuBar()->FindItem(ID_VERILOG_FROM_CANVAS), "main menu exposes code editor and canvas export");
         main.reset(); wxTheApp->ProcessPendingEvents();

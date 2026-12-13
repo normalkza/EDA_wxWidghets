@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Theme.h"
 #include <wx/wx.h>
 #include <wx/dcbuffer.h>
 #include <wx/timer.h>
@@ -61,6 +62,7 @@ public:
     std::unique_ptr<SimulationSnapshot> CreateSimulationSnapshot(wxString& error) const;
     bool ApplySimulationResult(const SimulationResult& result);
     std::uint64_t GetDocumentRevision() const { return m_documentRevision; }
+    std::uint64_t GetDocumentIdentity() const { return m_documentIdentity; }
     void DeselectAll();
     void SetGridVisible(bool visible);
     bool IsGridVisible() const { return m_gridVisible; }
@@ -206,6 +208,7 @@ private:
     bool m_wireDragMoved = false;
     Circuit m_circuit;
     std::uint64_t m_documentRevision = 1;
+    std::uint64_t m_documentIdentity = 1;
     int m_formatVersion = CircuitFile::CurrentVersion;
     SimulationConfig m_simulationConfig;
     std::function<void(const CircuitWireData&)> m_wireCreatedCallback;
@@ -278,7 +281,7 @@ private:
     int m_gridSize = 20;
     bool m_gridVisible = true;
     bool m_snapEnabled = true;
-    wxColour m_gridColour = wxColour(220, 228, 239);
+    wxColour m_gridColour = Theme::Get(UiColor::GridMinor);
     wxBitmap m_gridBitmap;
 
     wxDECLARE_EVENT_TABLE();

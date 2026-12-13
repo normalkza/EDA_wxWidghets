@@ -64,6 +64,11 @@ bool Canvas::CaptureAssistantContext(AiWorkspaceContext& context, wxString& erro
         Number(*node, "clockStartNs", data.clockStartNs); node->AddAttribute("fallingEdge", data.fallingEdge ? "true" : "false");
         node->AddAttribute("probeLabel", wxString::FromUTF8(data.probeLabel));
         node->AddAttribute("label", placed.tutorialLabel);
+        if (data.type == "COUNTER")
+        {
+            Number(*node, "counterMax", data.counterMax);
+            Number(*node, "counterInitial", data.counterInitial);
+        }
         auto* bounds = Element(node, "bounds"); Box(*bounds, GetComponentRect(placed));
         for (bool output : {false, true})
         {

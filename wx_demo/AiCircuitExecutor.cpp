@@ -2,6 +2,7 @@
 #include "CircuitLimits.h"
 #include "CircuitValidation.h"
 #include "ComponentRegistry.h"
+#include "AdderLayout.h"
 
 #include <algorithm>
 #include <array>
@@ -65,6 +66,9 @@ wxRect ComponentBounds(const CircuitComponentData& component)
     if (type == "INPUT" || type == "OUTPUT") width = height = right = 40;
     else if (type == "NOT") { width = height = 40; right = 60; }
     else if (type == "COMPARATOR") width = right = 100;
+    else if (type == "COUNTER") { width = right = 120; height = 200; }
+    else if (type == "DFF" && (component.inputCount == 2 || component.inputCount == 4))
+    { width = 100; right = 110; height = component.inputCount == 4 ? 120 : 80; }
     else if (type == "AND" || type == "OR" || type == "NAND" || type == "NOR" || type == "XOR")
     {
         height = std::max(type == "AND" || type == "NAND" ? 80 : 120,
@@ -214,6 +218,12 @@ bool AiCircuitExecutor::ArrangeDocument(const CircuitDocument& original, Circuit
     if (original.components.empty()) return Fail(error, wxS("画布上还没有可整理的元件。"));
     if (original.components.size() > 128)
         return Fail(error, wxS("离线布局一次支持最多 128 个元件，请先缩小电路规模。"));
+    if (AdderLayout::IsSingleAdder(original))
+    {
+        auto staged = original;
+        if (!AdderLayout::Improve(original, staged, available, error, false)) return false;
+        candidate = std::move(staged); return true;
+    }
     CircuitDocument staged = original;
     std::unordered_map<int, std::size_t> indices;
     for (std::size_t i = 0; i < staged.components.size(); ++i) indices.emplace(staged.components[i].id, i);
@@ -353,6 +363,7 @@ bool AiCircuitExecutor::BuildCandidate(const CircuitDocument& original, const Ai
     for (auto& component : added) staged.components.push_back(std::move(component));
     for (auto& wire : addedWires) staged.wires.push_back(std::move(wire));
     if (!CircuitValidation::Validate(staged, error)) return false;
+    if (!AdderLayout::Improve(original, staged, available, error)) return false;
     candidate = std::move(staged);
     return true;
 }

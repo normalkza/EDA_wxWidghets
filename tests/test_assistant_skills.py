@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import re
 import ssl
 import tempfile
 import unittest
@@ -97,6 +98,62 @@ class SkillProtocolTests(unittest.TestCase):
         self.assertEqual(sent["phase"], "review")
         self.assertEqual(sent["workspace"]["components"][0]["x"], 200)
         self.assertIn("执行成功", sent["feedback"])
+
+    def test_comparator_pin_names_survive_the_tool_protocol(self):
+        for pin in ("A>B", "A=B", "A<B"):
+            with self.subTest(pin=pin):
+                reply = self.run_request(request(), response(call([
+                    {"op": "add_wire", "ref": "nw", "from": "c2", "outPin": pin, "to": "c7", "inPin": "IN"}
+                ])))
+                self.assertEqual(reply.get("kind"), "patch")
+                self.assertEqual(reply.findtext("operations/op/field[@name='outPin']"), pin)
+                serialized = ET.tostring(reply, encoding="utf-8")
+                self.assertEqual(ET.fromstring(serialized).findtext("operations/op/field[@name='outPin']"), pin)
+
+    def test_counter_settings_and_context_are_supported(self):
+        root = request()
+        part = root.find("context/workspace/components/component")
+        part.set("type", "COUNTER")
+        part.set("inputCount", "9")
+        part.set("counterMax", "9")
+        part.set("counterInitial", "3")
+        reply = self.run_request(root, response(call([
+            {"op": "update_component", "ref": "c2", "counterMax": 7, "counterInitial": 2, "fallingEdge": True}
+        ])))
+        self.assertEqual(reply.get("kind"), "patch")
+        self.assertEqual(reply.findtext("operations/op/field[@name='counterMax']"), "7")
+        self.assertEqual(reply.findtext("operations/op/field[@name='counterInitial']"), "2")
+        body = json.loads(self.opener.return_value.open.call_args.args[0].data)
+        scene = json.loads(body["input"][-1]["content"][0]["text"])["workspace"]
+        self.assertEqual(scene["components"][0]["counterMax"], 9)
+        self.assertEqual(scene["components"][0]["counterInitial"], 3)
+
+    def test_invalid_pin_names_and_counter_values_are_rejected(self):
+        operations = [
+            {"op": "add_wire", "ref": "nw", "from": "c2", "outPin": pin, "to": "c7", "inPin": "IN"}
+            for pin in ("", " ", "OUT\n", "OUT\x00")
+        ] + [
+            {"op": "update_component", "ref": "c2", name: value}
+            for name, value in (("counterMax", 0), ("counterMax", 16), ("counterInitial", -1),
+                                ("counterInitial", 16), ("counterInitial", True))
+        ]
+        for operation in operations:
+            with self.subTest(operation=operation):
+                self.assertEqual(self.run_request(request(), response(call([operation]))).get("kind"), "error")
+
+    def test_new_object_alias_schema_matches_host_rules(self):
+        _, _, context = broker.parse_turn(ET.tostring(request(), encoding="utf-8"))
+        tool = skills.make_payload("apply", "add a gate", "deepseek-flash", context)["tools"][0]
+        variants = tool["parameters"]["properties"]["operations"]["items"]["oneOf"]
+        for variant in variants:
+            props = variant["properties"]
+            if props["op"]["const"] not in ("add_component", "add_wire", "add_text"):
+                continue
+            pattern = props["ref"]["pattern"]
+            for reference in ("n1", "n_gate", "n" + "a" * 31):
+                self.assertIsNotNone(re.fullmatch(pattern, reference))
+            for reference in ("A", "and1", "c2", "n" + "a" * 32):
+                self.assertIsNone(re.fullmatch(pattern, reference))
 
     def test_guide_never_exposes_or_executes_edit_tools(self):
         reply = self.run_request(request(mode="guide"), response(call([{"op": "delete_component", "ref": "c2"}])))

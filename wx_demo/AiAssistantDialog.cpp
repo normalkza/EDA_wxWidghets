@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "AiAssistantDialog.h"
 #include "Canvas.h"
 #include "AiSession.h"
@@ -16,36 +17,38 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
           parent->FromDIP(wxSize(600, 520)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_canvas(&canvas)
 {
-    SetBackgroundColour(wxColour(243, 246, 251));
-    SetForegroundColour(wxColour(36, 50, 71));
+    Theme::BindBg(this, UiColor::WindowBg);
+    Theme::BindFg(this, UiColor::Text);
     SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
     SetMinSize(FromDIP(wxSize(410, 330)));
 
     m_history = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
         wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
     m_history->SetName(wxT("对话记录"));
-    m_history->SetBackgroundColour(*wxWHITE);
-    auto* label = new wxStaticText(this, wxID_ANY, wxT("需求"));
+    Theme::BindBg(m_history, UiColor::Surface);
+    auto* inputLabel = new wxStaticText(this, wxID_ANY, wxS("需求"));
     m_question = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(-1, 78)),
         wxTE_MULTILINE | wxTE_WORDWRAP);
     m_question->SetName(wxT("需求"));
-    m_question->SetBackgroundColour(*wxWHITE);
+    Theme::BindBg(m_question, UiColor::Surface);
     m_status = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
-    m_status->SetForegroundColour(wxColour(100, 116, 139));
-    m_guide = new wxButton(this, wxID_ANY, wxT("给步骤"));
-    m_apply = new wxButton(this, wxID_ANY, wxT("直接完成"));
-    m_cancel = new wxButton(this, wxID_ANY, wxT("取消请求"));
-    m_images = new wxCheckBox(this, wxID_ANY, wxS("附带画布图像"));
+    Theme::BindFg(m_status, UiColor::TextSecondary);
+    m_guide = new wxButton(this, wxID_ANY, wxT("查看步骤"));
+    m_apply = new wxButton(this, wxID_ANY, wxT("执行"));
+    m_cancel = new wxButton(this, wxID_ANY, wxT("取消"));
+    m_images = new wxCheckBox(this, wxID_ANY, wxS("附带画布"));
     m_images->SetValue(true);
-    m_images->SetToolTip(wxS("发送当前电路绘图区的渲染图，不包含登录信息或其它窗口。元件、连线与文本数据始终随本次请求发送。"));
-    m_improve = new wxCheckBox(this, wxID_ANY, wxS("自动改进（最多 3 轮）"));
+    m_images->SetToolTip(wxS("附上当前画布截图；元件、连线和标注数据会随请求发送。"));
+    m_improve = new wxCheckBox(this, wxID_ANY, wxS("自动改进"));
+    m_improve->SetToolTip(wxS("执行后检查画布，最多调整 3 轮。"));
     m_improve->SetValue(true);
     m_reset = new wxButton(this, wxID_ANY, wxS("新对话"));
     m_mode = new wxChoice(this, wxID_ANY);
-    if (!AiSession::Get().IsOffline()) m_mode->Append(wxS("DeepSeek 联网助手"));
-    m_mode->Append(wxS("离线工具箱（无需 API）")); m_mode->SetSelection(0);
+    if (!AiSession::Get().IsOffline()) m_mode->Append(wxS("DeepSeek"));
+    m_mode->Append(wxS("离线助手")); m_mode->SetSelection(0);
     auto* modes = new wxBoxSizer(wxHORIZONTAL);
-    modes->Add(new wxStaticText(this, wxID_ANY, wxS("模式")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    auto* modeLabel = new wxStaticText(this, wxID_ANY, wxS("模式"));
+    modes->Add(modeLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
     modes->Add(m_mode, 1, wxRIGHT, FromDIP(8)); modes->Add(m_reset);
     auto* options = new wxBoxSizer(wxHORIZONTAL);
     options->Add(m_images, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
@@ -56,10 +59,21 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
             L"新建双输入异或门", L"新建双输入与非门", L"新建双输入或非门", L"整理当前布局", L"标注输入输出",
             L"检查当前电路", L"旋转选中元件", L"恢复自动走线"}) m_quick->Append(command);
     m_quick->SetSelection(0);
-    m_runQuick = new wxButton(this, wxID_ANY, wxS("执行操作"));
+    m_runQuick = new wxButton(this, wxID_ANY, wxS("快捷执行"));
     auto* localOptions = new wxBoxSizer(wxHORIZONTAL);
     localOptions->Add(m_quick, 1, wxRIGHT, FromDIP(8)); localOptions->Add(m_runQuick);
     m_offlineOptions = localOptions;
+
+    for (wxWindow* control : {static_cast<wxWindow*>(m_history), static_cast<wxWindow*>(m_question),
+            static_cast<wxWindow*>(inputLabel), static_cast<wxWindow*>(modeLabel), static_cast<wxWindow*>(m_mode),
+            static_cast<wxWindow*>(m_quick), static_cast<wxWindow*>(m_guide), static_cast<wxWindow*>(m_apply),
+            static_cast<wxWindow*>(m_cancel), static_cast<wxWindow*>(m_reset), static_cast<wxWindow*>(m_runQuick),
+            static_cast<wxWindow*>(m_images), static_cast<wxWindow*>(m_improve)})
+        Theme::BindFg(control, UiColor::Text);
+    for (wxWindow* control : {static_cast<wxWindow*>(m_mode), static_cast<wxWindow*>(m_quick),
+            static_cast<wxWindow*>(m_guide), static_cast<wxWindow*>(m_apply), static_cast<wxWindow*>(m_cancel),
+            static_cast<wxWindow*>(m_reset), static_cast<wxWindow*>(m_runQuick)})
+        Theme::BindBg(control, UiColor::Surface);
 
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     buttons->Add(m_status, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
@@ -69,7 +83,7 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     auto* content = new wxBoxSizer(wxVERTICAL);
     content->Add(modes, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(m_history, 1, wxEXPAND | wxBOTTOM, FromDIP(10));
-    content->Add(label, 0, wxBOTTOM, FromDIP(5));
+    content->Add(inputLabel, 0, wxBOTTOM, FromDIP(5));
     content->Add(m_question, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(options, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(localOptions, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
@@ -85,7 +99,7 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
         if (!IsBusy()) return;
         m_pending.reset();
         m_stopping = m_client.IsBusy();
-        m_status->SetLabel(wxT("已取消；已经执行的修改可用 Ctrl+Z 撤销。"));
+        m_status->SetLabel(wxT("已取消 · Ctrl+Z 撤销修改"));
         NotifyState(AiAssistantState::Cancelled);
         UpdateButtons();
         m_client.Cancel();
@@ -93,7 +107,7 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     m_reset->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         if (IsBusy()) return;
         m_messages.clear(); m_offlineTopic.clear(); m_transcript.clear(); m_history->Clear();
-        m_status->SetLabel(wxS("已开始新对话。"));
+        m_status->SetLabel(wxEmptyString);
     });
     m_mode->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { UpdateMode(); });
     m_quick->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { m_question->ChangeValue(m_quick->GetStringSelection()); });
@@ -107,7 +121,7 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
 
 bool AiAssistantDialog::IsOfflineMode() const
 {
-    return AiSession::Get().IsOffline() || m_mode->GetStringSelection() == wxS("离线工具箱（无需 API）");
+    return AiSession::Get().IsOffline() || m_mode->GetSelection() == 1;
 }
 
 void AiAssistantDialog::UpdateMode()
@@ -115,8 +129,8 @@ void AiAssistantDialog::UpdateMode()
     const bool offline = IsOfflineMode();
     SetTitle(offline ? wxS("离线助手") : wxS("AI 助手"));
     m_onlineOptions->ShowItems(!offline); m_offlineOptions->ShowItems(offline);
-    m_question->SetHint(offline ? wxS("例如：新建全加器、整理当前布局、标注输入输出") : wxS("输入要解释或完成的电路需求"));
-    m_status->SetLabel(offline ? wxS("本地规则与模板，无需 API。") : wxS("DeepSeek 联网模式。"));
+    m_question->SetHint(offline ? wxS("输入操作，如：整理布局") : wxS("输入电路需求…"));
+    m_status->SetLabel(wxEmptyString);
     Layout(); UpdateButtons();
 }
 
@@ -170,7 +184,7 @@ void AiAssistantDialog::StartRound(Pending pending, const wxString& feedback)
     m_pending = std::move(pending);
     wxWeakRef<AiAssistantDialog> dialog(this);
     m_status->SetLabel(round == 0 ? wxString(wxS("正在分析当前画布…")) :
-        wxString::Format(wxS("正在检查并改进（第 %d / 3 轮）…"), round + 1));
+        wxString::Format(wxS("正在改进 %d/3…"), round + 1));
     if (!m_client.Start(mode, goal, [dialog, serial](AiAssistantReply reply) {
         if (auto* window = dialog.get()) window->OnReply(serial, std::move(reply));
     }, error, &context))
@@ -207,8 +221,8 @@ void AiAssistantDialog::StartOffline(Pending pending)
         { window->ReportError(error); window->UpdateButtons(); return; }
         if (!result.topic.empty()) window->m_offlineTopic = result.topic;
         const wxString message = result.text + (edit ? wxString(wxS(" 可用 Ctrl+Z 整体撤销。")) : wxString());
-        window->AppendHistory(wxS("离线工具箱"), message); window->Remember("assistant", message);
-        window->m_status->SetLabel(edit ? wxS("已离线完成，可撤销。") : wxS("本地步骤已显示。"));
+        window->AppendHistory(wxS("离线助手"), message); window->Remember("assistant", message);
+        window->m_status->SetLabel(edit ? wxS("已完成 · Ctrl+Z 撤销") : wxS("已回复"));
         window->NotifyState(edit ? AiAssistantState::Applied : AiAssistantState::Answered); window->UpdateButtons();
     });
 }
@@ -250,7 +264,7 @@ void AiAssistantDialog::OnReply(std::uint64_t serial, AiAssistantReply reply)
     if (reply.kind == AiAssistantReply::Kind::Text)
     {
         AppendHistory(wxS("AI 助手"), reply.text); Remember("assistant", reply.text);
-        m_status->SetLabel(pending.applied ? wxS("检查完成；Ctrl+Z 可撤销本次修改。") : wxS("已回复。"));
+        m_status->SetLabel(pending.applied ? wxS("已完成 · Ctrl+Z 撤销") : wxS("已回复"));
         NotifyState(pending.applied ? AiAssistantState::Applied : AiAssistantState::Answered);
         UpdateButtons(); return;
     }
@@ -288,9 +302,7 @@ void AiAssistantDialog::OnReply(std::uint64_t serial, AiAssistantReply reply)
             wxS("\n这是执行后的最新画布和渲染图。检查用户目标是否已满足；满足就简要总结，不再调用工具。只有确有剩余问题时继续修改。"));
         return;
     }
-    AppendHistory(wxS("AI 助手"), patch && pending.round >= 2 ? wxS("本次修改已应用，已达到三轮上限；如需进一步调整可继续输入。Ctrl+Z 可整体撤销。") :
-        wxS("已应用到画布，Ctrl+Z 可整体撤销。"));
-    m_status->SetLabel(wxS("已应用到画布。")); NotifyState(AiAssistantState::Applied); UpdateButtons();
+    m_status->SetLabel(wxS("已完成 · Ctrl+Z 撤销")); NotifyState(AiAssistantState::Applied); UpdateButtons();
 }
 
 void AiAssistantDialog::OnClose(wxCloseEvent& event)
@@ -361,7 +373,7 @@ void AiAssistantDialog::AppendHistory(const wxString& title, const wxString& tex
 
 void AiAssistantDialog::ReportError(const wxString& message)
 {
-    AppendHistory(IsOfflineMode() ? wxS("离线工具箱") : wxS("AI 助手"), message.empty() ? wxString(wxT("请求未完成。")) : message);
+    AppendHistory(IsOfflineMode() ? wxS("离线助手") : wxS("AI 助手"), message.empty() ? wxString(wxT("请求未完成。")) : message);
     m_status->SetLabel(wxT("请求未完成。"));
     NotifyState(AiAssistantState::Failed);
 }

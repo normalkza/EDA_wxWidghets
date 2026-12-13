@@ -33,11 +33,35 @@ def main():
         goal = state["goal"]
         turn = counts.get(goal, 0); counts[goal] = turn + 1
         scene = state["workspace"]
+        variants = payload["tools"][0]["parameters"]["properties"]["operations"]["items"]["oneOf"]
+        add_schema = next(item for item in variants if item["properties"]["op"]["const"] == "add_component")
+        assert set(add_schema["properties"]["type"]["enum"]) == {item["name"] for item in scene["capabilities"]}
         assert scene["components"][0]["ref"] == "c2"
         assert scene["components"][0]["pins"][0]["name"] == "OUT"
         assert parts[1]["type"] == "input_image"
         assert parts[1]["image_url"].startswith("data:image/png;base64,iVBOR")
-        if goal == "skill-layout":
+        if goal == "skill-special-pins":
+            if turn == 0:
+                operations = [
+                    {"op": "delete_wire", "ref": "w0"},
+                    {"op": "add_component", "ref": "n_cmp", "type": "COMPARATOR", "x": 350, "y": 250, "inputCount": 2},
+                    {"op": "add_component", "ref": "n_counter", "type": "COUNTER", "x": 700, "y": 300,
+                     "inputCount": 9, "counterMax": 9, "counterInitial": 3, "fallingEdge": True},
+                    {"op": "add_wire", "ref": "n_a", "from": "c2", "outPin": "OUT", "to": "n_cmp", "inPin": "A"},
+                    {"op": "add_wire", "ref": "n_b", "from": "c2", "outPin": "OUT", "to": "n_cmp", "inPin": "B"},
+                    {"op": "add_wire", "ref": "n_y", "from": "n_cmp", "outPin": "A>B", "to": "c7", "inPin": "IN"},
+                ]
+            else:
+                counter = next(part for part in scene["components"] if part["type"] == "COUNTER")
+                assert counter["bounds"]["width"] >= 130 and counter["bounds"]["height"] >= 210
+                assert any(wire["outPin"] == "A>B" for wire in scene["wires"])
+                if turn == 1:
+                    assert counter["counterMax"] == 9 and counter["counterInitial"] == 3
+                    operations = [{"op": "update_component", "ref": counter["ref"], "counterMax": 7, "counterInitial": 2}]
+                else:
+                    assert turn == 2 and counter["counterMax"] == 7 and counter["counterInitial"] == 2
+                    operations = None
+        elif goal == "skill-layout":
             if turn == 0:
                 assert scene["components"][0]["x"] == 80 and not scene["texts"]
                 images[goal] = parts[1]["image_url"]
@@ -83,6 +107,7 @@ def main():
                 if result.returncode:
                     return result.returncode
                 assert counts.get("skill-layout") == 2 and counts.get("skill-repair") == 3 and counts.get("skill-stale") == 1
+                assert counts.get("skill-special-pins") == 3
                 print("PASS: verified updated coordinates, PNG changes, conversation continuity and bounded feedback; no paid API requests")
             finally:
                 server.shutdown(); worker.join(5)

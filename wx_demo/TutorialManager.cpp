@@ -74,7 +74,7 @@ void TutorialManager::StartAutoTutorial(const wxString& tutorialName)
     {
         overlay->SetAutoDemoMode(true);
         overlay->SetStep(m_currentTutorialName + wxT(" - 自动演示"),
-            wxT("即将自动放置元件并逐条连线。观察画布中每一步的变化；可随时暂停或结束演示。"),
+            wxT("正在演示元件放置与连线，可随时暂停。"),
             wxString::Format(wxT("演示进度：0 / %d"),
                 static_cast<int>(m_autoPlacements.size()) + m_wireTarget),
             canvas->GetScreenRect());
@@ -130,7 +130,7 @@ void TutorialManager::AdvanceAutoDemo()
         component.y = position.y;
         component.inputCount = definition->defaultInputCount;
         m_autoDocument.components.push_back(component);
-        message = step.message + wxT("\n\n已自动") + step.name + wxT("。");
+        message = wxT("已") + step.name;
         if (!step.label.IsEmpty()) m_autoLabels.emplace_back(component.id, step.label);
         ++m_autoPlacementIndex;
     }
@@ -146,9 +146,8 @@ void TutorialManager::AdvanceAutoDemo()
             return;
         }
         m_autoDocument.wires.push_back(std::move(wire));
-        message = wxT("请将 ") + expected.sourceName + wxT(" 的 ") + expected.sourcePinName +
-            wxT(" 连接到 ") + expected.targetName + wxT(" 的 ") + expected.targetPinName +
-            wxT("。\n\n已自动完成这条连线。");
+        message = expected.sourceName + wxT(" · ") + expected.sourcePinName + wxT(" → ") +
+            expected.targetName + wxT(" · ") + expected.targetPinName;
         ++m_autoWireIndex;
     }
 
@@ -255,73 +254,73 @@ void TutorialManager::BuildSteps()
         addTool(
             wxT("INPUT"),
             wxT("选择输入引脚"),
-            wxT("请在左侧元件库中找到并点击「输入引脚」。")
+            wxT("在元件库中选择输入引脚。")
         );
 
         addPlacement(
             wxT("INPUT"),
             wxT("放置输入 A"),
-            wxT("请在右侧画布中点击一次，放置第一个输入引脚，并将它作为输入 A。")
+            wxT("单击画布，放置输入 A。")
         );
 
         addTool(
             wxT("INPUT"),
             wxT("再次选择输入引脚"),
-            wxT("请再次点击左侧元件库中的「输入引脚」，准备放置输入 B。")
+            wxT("再次选择输入引脚。")
         );
 
         addPlacement(
             wxT("INPUT"),
             wxT("放置输入 B"),
-            wxT("请在画布中放置第二个输入引脚，作为输入 B。")
+            wxT("单击画布，放置输入 B。")
         );
 
         addTool(
             wxT("XOR"),
             wxT("选择异或门"),
-            wxT("请在左侧元件库中找到并点击异或门 XOR。")
+            wxT("在元件库中选择异或门 XOR。")
         );
 
         addPlacement(
             wxT("XOR"),
             wxT("放置异或门"),
-            wxT("请在画布中放置异或门，用于计算两个输入的和。")
+            wxT("放置 XOR，计算两输入之和。")
         );
 
         addTool(
             wxT("AND"),
             wxT("选择与门"),
-            wxT("请在左侧元件库中找到并点击与门 AND。")
+            wxT("在元件库中选择与门 AND。")
         );
 
         addPlacement(
             wxT("AND"),
             wxT("放置与门"),
-            wxT("请在画布中放置与门，用于计算进位。")
+            wxT("放置 AND，计算进位。")
         );
 
         addTool(
             wxT("OUTPUT"),
             wxT("选择输出引脚"),
-            wxT("请在左侧元件库中找到并点击输出引脚。")
+            wxT("在元件库中选择输出引脚。")
         );
 
         addPlacement(
             wxT("OUTPUT"),
             wxT("放置求和输出"),
-            wxT("请放置第一个输出引脚，作为 SUM。")
+            wxT("放置求和输出 SUM。")
         );
 
         addTool(
             wxT("OUTPUT"),
             wxT("再次选择输出引脚"),
-            wxT("请再次点击输出引脚。")
+            wxT("再次选择输出引脚。")
         );
 
         addPlacement(
             wxT("OUTPUT"),
             wxT("放置进位输出"),
-            wxT("请放置第二个输出引脚，作为 CARRY。")
+            wxT("放置进位输出 CARRY。")
         );
     }
 
@@ -341,13 +340,13 @@ void TutorialManager::BuildSteps()
             addTool(
                 wxT("INPUT"),
                 wxT("选择输入引脚"),
-                wxT("请在左侧元件库中点击输入引脚。")
+                wxT("在元件库中选择输入引脚。")
             );
 
             addPlacement(
                 wxT("INPUT"),
                 wxT("放置 ") + inputNames[i],
-                wxT("请在画布中放置 ") + inputNames[i] + wxT("。")
+                wxT("放置 ") + inputNames[i] + wxT("。")
             );
         }
 
@@ -372,13 +371,13 @@ void TutorialManager::BuildSteps()
             addTool(
                 types[i],
                 wxT("选择") + names[i],
-                wxT("请在左侧元件库中选择") + names[i] + wxT("。")
+                wxT("在元件库中选择") + names[i] + wxT("。")
             );
 
             addPlacement(
                 types[i],
                 wxT("放置") + names[i],
-                wxT("请在画布中放置") + names[i] + wxT("。")
+                wxT("在画布中放置") + names[i] + wxT("。")
             );
         }
 
@@ -392,13 +391,13 @@ void TutorialManager::BuildSteps()
             addTool(
                 wxT("OUTPUT"),
                 wxT("选择输出引脚"),
-                wxT("请在左侧元件库中选择输出引脚。")
+                wxT("在元件库中选择输出引脚。")
             );
 
             addPlacement(
                 wxT("OUTPUT"),
                 wxT("放置输出引脚"),
-                wxT("请在画布中放置") + outputNames[i] + wxT("。")
+                wxT("放置") + outputNames[i] + wxT("。")
             );
         }
     }
@@ -515,26 +514,9 @@ void TutorialManager::ShowCurrentWireStep()
     const ExpectedWire& expected =
         m_expectedWires[m_wireStepIndex];
 
-    wxString message;
-
-    message += wxT("请完成下面这条连线：\n\n");
-
-    message += expected.sourceName;
-    message += wxT(" 的 ");
-    message += expected.sourcePinName;
-    message += wxT("\n\n");
-
-    message += wxT("连接到\n\n");
-
-    message += expected.targetName;
-    message += wxT(" 的 ");
-    message += expected.targetPinName;
-    message += wxT("\n\n");
-
-    message += wxT("操作方法：\n");
-    message += wxT("1. 点击左侧导线工具。\n");
-    message += wxT("2. 点击起点元件的输出引脚。\n");
-    message += wxT("3. 点击终点元件的输入引脚。");
+    const wxString message = expected.sourceName + wxT(" · ") + expected.sourcePinName +
+        wxT(" → ") + expected.targetName + wxT(" · ") + expected.targetPinName +
+        wxT("\n\n选择导线工具，依次点击两端引脚。");
 
     wxRect wireRect;
     wxRect canvasRect;
@@ -695,9 +677,7 @@ void TutorialManager::NotifyWireCreated(const CircuitWireData& wire)
     {
         wxString message;
 
-        message += wxT("这条连线不符合当前步骤要求。\n\n");
-
-        message += wxT("当前需要连接：\n");
+        message += wxT("连线不匹配，需要：\n");
         message += expected.sourceName;
         message += wxT(" 的 ");
         message += expected.sourcePinName;
@@ -706,7 +686,6 @@ void TutorialManager::NotifyWireCreated(const CircuitWireData& wire)
         message += wxT(" 的 ");
         message += expected.targetPinName;
 
-        message += wxT("\n\n请检查连线起点和终点，然后重新尝试。");
 
         Toolbox* toolbox = m_mainFrame->GetToolbox();
         Canvas* canvas = m_mainFrame->GetCanvas();
@@ -769,9 +748,7 @@ void TutorialManager::FinishTutorial()
     }
 
     wxMessageBox(
-        (wasAutoDemo ? wxT("自动演示完成：") : wxT("恭喜！你已完成 ")) +
-        m_currentTutorialName +
-        wxT(" 教程。"),
+        m_currentTutorialName + (wasAutoDemo ? wxT(" · 演示完成") : wxT(" · 教程完成")),
         wxT("教程完成"),
         wxOK | wxICON_INFORMATION,
         m_mainFrame
