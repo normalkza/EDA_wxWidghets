@@ -318,7 +318,7 @@ bool ParseComponents(const wxXmlNode& section, CircuitDocument& document, wxStri
             return Fail(error, wxS("元件数量超过上限（1000）。"));
         CircuitComponentData data;
         data.type = node->GetAttribute(wxS("type")).ToStdString(wxConvUTF8);
-        if (document.formatVersion < 3 && (data.type == "CLOCK" || data.type == "DFF" || data.type == "PROBE" ||
+        if (document.formatVersion < 3 && (data.type == "CLOCK" || ComponentRegistry::IsDataStorage(data.type) || data.type == "PROBE" ||
             data.type == "BUTTON" || data.type == "LED" || data.type == "CONSTANT" || data.type == "COUNTER"))
             return Fail(error, wxS("此元件需要 version=3 数字时序文件格式。"));
         if (document.formatVersion >= 3 && data.type == "CLOCK")
@@ -328,14 +328,14 @@ bool ParseComponents(const wxXmlNode& section, CircuitDocument& document, wxStri
                 !ReadInt64(*node, "clockHighNs", data.clockHighNs, error) ||
                 !ReadInt64(*node, "clockStartNs", data.clockStartNs, error)) return false;
         }
-        else if (document.formatVersion >= 3 && data.type == "DFF")
+        else if (document.formatVersion >= 3 && ComponentRegistry::IsDataStorage(data.type))
         {
             if (!CheckAttributes(*node, {"id", "type", "x", "y", "inputCount", "high"}, error, {"rotation", "fallingEdge", "waveform"})) return false;
             if (node->HasAttribute(wxS("fallingEdge")))
             {
                 const wxString value = node->GetAttribute(wxS("fallingEdge"));
                 if (value != wxS("0") && value != wxS("1"))
-                    return Fail(error, wxS("DFF 的 fallingEdge 属性只能是 0 或 1。"));
+                    return Fail(error, wxS("触发沿属性只能是 0 或 1。"));
                 data.fallingEdge = value == wxS("1");
             }
         }
@@ -533,7 +533,7 @@ bool CircuitFile::Save(const wxString& path, const CircuitDocument& document, wx
         if (!(document.simulation == SimulationConfig{}))
             return Fail(error, wxS("保存仿真配置需要 version=3，请将文档升级为新格式。"));
         for (const auto& data : document.components)
-            if (data.type == "CLOCK" || data.type == "DFF" || data.type == "PROBE" || data.type == "BUTTON" ||
+            if (data.type == "CLOCK" || ComponentRegistry::IsDataStorage(data.type) || data.type == "PROBE" || data.type == "BUTTON" ||
                 data.type == "LED" || data.type == "CONSTANT" || data.type == "COUNTER" ||
                 data.clockPeriodNs != 20 || data.clockHighNs != 10 || data.clockStartNs != 0 ||
                 !data.probeLabel.empty() || !data.waveform.empty() ||
@@ -564,7 +564,7 @@ bool CircuitFile::Save(const wxString& path, const CircuitDocument& document, wx
             AddInt64(*node, "clockHighNs", data.clockHighNs);
             AddInt64(*node, "clockStartNs", data.clockStartNs);
         }
-        if (document.formatVersion >= 3 && data.type == "DFF" && data.fallingEdge)
+        if (document.formatVersion >= 3 && ComponentRegistry::IsDataStorage(data.type) && data.fallingEdge)
             AddInt(*node, "fallingEdge", 1);
         if (document.formatVersion >= 3 && data.type == "COUNTER")
         {

@@ -10,6 +10,7 @@
 #include "PetWebView.h"
 #include "AiAssistantDialog.h"
 #include "Canvas.h"
+#include "Theme.h"
 #include "SelectionState.h"
 
 class PetRegressionApp final : public wxApp
@@ -103,6 +104,33 @@ struct AiPetRegressionAccess
     }
 };
 
+struct CanvasRegressionAccess
+{
+    static void CheckFrame(Canvas& canvas)
+    {
+        canvas.Update();
+        const auto size = canvas.GetClientSize();
+        Require(canvas.m_paintBuffer.IsOk() && canvas.m_paintBuffer.GetWidth() >= size.x &&
+            canvas.m_paintBuffer.GetHeight() >= size.y, "resize presents a full client buffer");
+        wxMemoryDC dc;
+        dc.SelectObjectAsSource(canvas.m_paintBuffer);
+        const int step = canvas.m_gridSize;
+        const auto check = [&](int x, int y, UiColor role) {
+            wxColour pixel;
+            const auto wanted = Theme::Get(role);
+            Require(dc.GetPixel(x, y, &pixel) && pixel.Red() == wanted.Red() &&
+                pixel.Green() == wanted.Green() && pixel.Blue() == wanted.Blue(),
+                "resize preserves canvas background and grid at the exposed edge");
+        };
+        const int x = (size.x / step - 1) * step + step / 2;
+        const int y = (size.y / step - 1) * step + step / 2;
+        check(10, 10, UiColor::CanvasBg);
+        check(x, y, UiColor::CanvasBg);
+        check(x, 100, UiColor::GridMajor);
+        check(100, y, UiColor::GridMajor);
+    }
+};
+
 int main(int argc, char** argv)
 {
     if (!wxEntryStart(argc, argv) || !wxTheApp->CallOnInit()) return 2;
@@ -147,6 +175,34 @@ int main(int argc, char** argv)
         const auto before = Number(initial, "frameCount");
         Require(Until([&] { return Number(Snapshot(*pet), "frameCount") > before + 2; }),
             "real Cubism update frames continue after initial rendering");
+        const auto original = frame->GetSize();
+        workspace->ShowNotice(wxEmptyString);
+        for (int n = 0; n < 24; ++n)
+        {
+            const int delta = (n <= 12 ? n : 24 - n) * 8;
+            const wxSize size(original.x - delta, original.y - delta / 2);
+            wxSizeEvent sizing(wxRect(frame->GetPosition(), size), frame->GetId());
+            sizing.SetEventObject(frame.get());
+            frame->ProcessWindowEvent(sizing);
+            frame->SetSize(size);
+            frame->Layout();
+            pet->SyncBounds();
+            Require(pet->IsPageEnabled() && !pet->IsShown(), "resize suspends only the transparent popup");
+            CanvasRegressionAccess::CheckFrame(*workspace);
+        }
+        wxMoveEvent finished;
+        finished.SetEventType(wxEVT_MOVE_END);
+        finished.SetEventObject(frame.get());
+        frame->ProcessWindowEvent(finished);
+        Require(Until([&] { return pet->IsShown() && !Snapshot(*pet).Contains("\"paused\":true"); }, 2500),
+            "renderer resumes after border drag without reloading the page");
+        requireWorkspaceBounds();
+        frame->SetSize(original);
+        frame->Layout();
+        Require(Until([&] { return pet->IsShown(); }, 2500), "renderer resumes after programmatic resize");
+        requireWorkspaceBounds();
+        CanvasRegressionAccess::CheckFrame(*workspace);
+        std::cout << "PASS: 24 resize steps with grid pixels, overlay suspension and recovery\n";
         pet->SetPetState("thinking");
         Require(Until([&] { return Snapshot(*pet).Contains("\"phase\":\"thinking\""); }),
             "AI working state reaches the original model client");

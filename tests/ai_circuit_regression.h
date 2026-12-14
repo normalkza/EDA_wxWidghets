@@ -179,9 +179,13 @@ inline void RunAiCircuitRegression(Canvas& canvas)
     Require(canvas.Undo() && !canvas.IsModified() && !canvas.CanUndo(), "one Undo restores the entire AI edit and saved state");
     RequireSame(base, canvas.ExportDocument());
 
+    Require(canvas.CanRedo() && canvas.Redo() && canvas.IsModified() && !canvas.CanRedo(), "redo replays the entire edit");
+    RequireSame(candidate, canvas.ExportDocument());
+    Require(canvas.Undo() && canvas.CanRedo(), "undo is available after redo");
     auto editedSettings = base.simulation;
     ++editedSettings.stopTimeNs;
     Require(canvas.SetSimulationConfig(editedSettings, error), "ordinary edit establishes earlier undo history");
+    Require(!canvas.CanRedo(), "branching edit invalidates redo");
     const auto edited = canvas.ExportDocument();
     Require(!canvas.ApplyAssistantDocument(candidate, revision, error), "AI rejects a preview after an independent edit");
     RequireSame(edited, canvas.ExportDocument());

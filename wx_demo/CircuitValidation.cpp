@@ -87,8 +87,8 @@ bool CircuitValidation::Validate(const CircuitDocument& document, wxString& erro
             return Fail(error, wxS("元件旋转角度只能是 0、90、180 或 270 度。"));
         if (data.inputCount < 0)
             return Fail(error, wxString::Format(wxS("元件 %d 的输入数量不能为负数。"), data.id));
-        if (data.type == "DFF" && data.inputCount != 3 && data.fallingEdge)
-            return Fail(error, wxString::Format(wxS("元件 %d 的 DFF 仅支持上升沿触发。"), data.id));
+        if (data.fallingEdge && !ComponentRegistry::HasClockEdge(data.type))
+            return Fail(error, wxString::Format(wxS("元件 %d 不支持设置触发沿。"), data.id));
         if (data.type == "COUNTER")
         {
             const auto* definition = ComponentRegistry::Find("COUNTER");

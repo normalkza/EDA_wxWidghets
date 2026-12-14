@@ -87,6 +87,7 @@ public:
     // Load the persisted preference. Call once from the application's OnInit.
     static void Initialize();
 
+    static void FitWindow(wxTopLevelWindow* window, const wxSize& minimum);
     static bool IsDark();
     static void SetDark(bool dark, bool persist = true);
     static void Toggle();
@@ -112,5 +113,6 @@ private:
     };
 
     static std::vector<Binding>& Bindings();
+    static void BindColour(wxWindow* window, UiColor id, bool background);
     static bool s_dark;
 };

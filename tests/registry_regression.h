@@ -19,11 +19,7 @@ inline void TestComponentRegistry()
         require(ComponentRegistry::Find(type) == &definition, "lookup returns stable definition");
         require(!definition.displayName.empty() && !definition.category.empty() && !definition.icon.empty(),
             type + " has complete presentation metadata");
-        if (!definition.IsAvailable())
-        {
-            require(!ComponentRegistry::Create(type), type + " placeholder has no runtime model");
-            continue;
-        }
+        require(definition.IsAvailable(), type + " has an implemented model");
         require(definition.AcceptsInputCount(definition.defaultInputCount), type + " default count is valid");
         for (const int count : { definition.minInputCount, definition.defaultInputCount, definition.maxInputCount })
         {
@@ -49,6 +45,23 @@ inline void TestComponentRegistry()
     }
     for (const auto* type : { "INPUT", "OUTPUT", "AND", "OR", "NOT", "NAND", "NOR", "XOR" })
         require(ComponentRegistry::Create(type) != nullptr, std::string(type) + " existing component remains supported");
+    for (const auto* type : {"ADDER", "SUBTRACTOR", "SPLITTER", "DEMUX"})
+    {
+        auto component = ComponentRegistry::Create(type);
+        for (int mask = 0; mask < 8; ++mask)
+        {
+            for (std::size_t i = 0; i < component->inputs.size(); ++i)
+                component->inputs[i].value = (mask & (1 << i)) ? LogicValue::High : LogicValue::Low;
+            component->Evaluate();
+            const int a = mask & 1, b = (mask >> 1) & 1, c = mask >> 2;
+            const int value = component->name == "ADDER" ? a + b + c :
+                component->name == "SUBTRACTOR" ? (a - b - c + 4) % 4 :
+                component->name == "DEMUX" ? (a << b) : a * 3;
+            for (int i = 0; i < 2; ++i)
+                require((component->outputs[i].value == LogicValue::High) == bool(value & (1 << i)),
+                    component->name + " truth table");
+        }
+    }
     auto source = ComponentRegistry::Create("INPUT", 0, true);
     require(source && source->outputs[0].value == LogicValue::High, "INPUT restores configured initial level");
     source = ComponentRegistry::Create("INPUT", 0, false);

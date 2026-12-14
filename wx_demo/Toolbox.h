@@ -20,11 +20,13 @@ public:
     wxString GetSelectedType() const { return m_selectedType; }
     void SetSelectionCallback(std::function<void(const wxString&)> cb) { m_selectionCallback = std::move(cb); }
     void SelectTool(const wxString& type);
+    void FocusSearch() { m_filter->SetFocus(); m_filter->SelectAll(); }
     bool IsToolAvailable(const wxString& type) const;
     wxRect GetToolRect(const wxString& type);
 
 private:
     ActiveToolTree* m_treeCtrl;
+    wxTextCtrl* m_filter;
     wxImageList* m_imageList;
 
     // 当前选中的元件类型
@@ -43,7 +45,6 @@ private:
 
     void LoadIcons();
     void BuildTree();
-    void AppendTool(const wxTreeItemId& parent, const wxString& label, int image, const wxString& type,
-        bool available = true);
+    void AppendTool(const wxTreeItemId& parent, const wxString& label, int image, const wxString& type);
     void OnTreeSelect(wxTreeEvent& event);
 };

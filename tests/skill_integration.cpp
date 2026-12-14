@@ -112,8 +112,12 @@ int main(int argc, char** argv)
         Require(!AiCircuitExecutor::BuildPatchCandidate(special, invalid, preserved, error, canvas->GetClientSize()) &&
             error.Contains("add_component") && error.Contains("inputCount") && error.Contains("9"), "wrong counter pin count gives an actionable add_component diagnostic");
         invalid.operations[0].fields["type"] = "ADDER";
+        invalid.operations[0].fields["inputCount"] = "3";
+        Require(AiCircuitExecutor::BuildPatchCandidate(special, invalid, preserved, error, canvas->GetClientSize()) &&
+            preserved.components.back().type == "ADDER", "AI can place a single bit full adder");
+        invalid.operations[0].fields["type"] = "UNKNOWN";
         Require(!AiCircuitExecutor::BuildPatchCandidate(special, invalid, preserved, error, canvas->GetClientSize()) &&
-            error.Contains("ADDER") && error.Contains("XOR"), "unsupported adder primitive explains the supported construction");
+            error.Contains("add_component"), "invalid primitives keep an actionable diagnostic");
         Require(canvas->Undo() && canvas->ExportDocument().components.size() == 2 && !canvas->CanUndo(), "counter improvement rounds retain one grouped undo");
         AiSkillRegressionAccess::Submit(*dialog, "skill-stale");
         bool changed = false; auto began = std::chrono::steady_clock::now();

@@ -107,29 +107,30 @@ Toolbox::Toolbox(wxWindow* parent)
     m_treeCtrl = new ActiveToolTree(this);
 
     m_treeCtrl->AssignImageList(m_imageList);
-    BuildTree();
-
-    // 绑定树节点选中事件
-    m_treeCtrl->Bind(wxEVT_TREE_SEL_CHANGING, [this](wxTreeEvent& event) {
+    m_filter = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
+    m_filter->SetHint(wxS("搜索元件    Ctrl+F"));
+    Theme::BindBg(m_filter, UiColor::Surface);
+    Theme::BindFg(m_filter, UiColor::Text);
+    m_filter->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { BuildTree(); });
+    m_filter->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) {
+        if (m_tools.empty()) return;
+        auto first = m_tools.front();
+        const auto name = m_filter->GetValue().Trim().Trim(false).Upper();
         for (const auto& tool : m_tools)
-            if (tool.second == event.GetItem() && !IsToolAvailable(tool.first))
-            {
-                event.Veto();
-                return;
-            }
+            if (tool.first == name || m_treeCtrl->GetItemText(tool.second) == name)
+            { first = tool; break; }
+        g_selectedType = first.first;
+        SelectTool(first.first);
+        if (m_selectionCallback) m_selectionCallback(first.first);
+        m_treeCtrl->SetFocus();
+    });
+    m_filter->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+        if (event.GetKeyCode() == WXK_ESCAPE) m_filter->Clear();
+        else event.Skip();
     });
     m_treeCtrl->Bind(wxEVT_TREE_SEL_CHANGED, &Toolbox::OnTreeSelect, this);
-
-    // Rebuild the tree so item colours follow the active theme.
-    Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) {
-        const wxString selected = m_selectedType;
-        m_treeCtrl->DeleteAllItems();
-        m_tools.clear();
-        BuildTree();
-        if (!selected.IsEmpty()) SelectTool(selected);
-        });
-
-    SelectTool(wxEmptyString);
+    Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) { BuildTree(); });
+    BuildTree();
 
     auto* title = new wxStaticText(this, wxID_ANY, wxT("元件库"));
     title->SetFont(wxFont(wxFontInfo(10).FaceName(wxT("Microsoft YaHei UI")).Bold()));
@@ -138,7 +139,10 @@ Toolbox::Toolbox(wxWindow* parent)
     Theme::BindBg(divider, UiColor::Border);
 
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
-    sizer->Add(title, 0, wxALL, FromDIP(10));
+    auto* header = new wxBoxSizer(wxHORIZONTAL);
+    header->Add(title, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+    header->Add(m_filter, 1, wxALIGN_CENTER_VERTICAL);
+    sizer->Add(header, 0, wxEXPAND | wxALL, FromDIP(10));
     sizer->Add(divider, 0, wxEXPAND);
     sizer->Add(m_treeCtrl, 1, wxEXPAND | wxALL, FromDIP(8));
     this->SetSizer(sizer);
@@ -160,7 +164,7 @@ void Toolbox::SelectTool(const wxString& type)
         }
     }
     m_treeCtrl->SetActiveItem(item);
-    if (!item.IsOk()) return;
+    if (!item.IsOk()) { m_treeCtrl->Unselect(); return; }
     m_syncingSelection = true;
     if (m_treeCtrl->GetSelection() != item) m_treeCtrl->SelectItem(item);
     m_treeCtrl->EnsureVisible(item);
@@ -191,11 +195,9 @@ void Toolbox::OnTreeSelect(wxTreeEvent& event)
 }
 
 void Toolbox::AppendTool(const wxTreeItemId& parent, const wxString& label,
-    int image, const wxString& type, bool available)
+    int image, const wxString& type)
 {
-    const auto item = m_treeCtrl->AppendItem(parent,
-        available ? label : label + wxT("（待实现）"), image, image);
-    if (!available) m_treeCtrl->SetItemTextColour(item, Theme::Get(UiColor::TextMuted));
+    const auto item = m_treeCtrl->AppendItem(parent, label, image, image);
     m_tools.emplace_back(type, item);
 }
 void Toolbox::LoadIcons()
@@ -226,59 +228,58 @@ void Toolbox::LoadIcons()
 
 void Toolbox::BuildTree()
 {
-    wxTreeItemId rootId = m_treeCtrl->AddRoot(wxT("电路元件"));
-    auto appendCategory = [this, rootId](const wxString& label) {
-        const wxTreeItemId item = m_treeCtrl->AppendItem(rootId, label, m_imgFolder, m_imgFolder);
-        m_treeCtrl->SetItemBold(item, true);
-        m_treeCtrl->SetItemTextColour(item, Theme::Get(UiColor::TextSecondary));
-        return item;
-    };
-
-    // 常用工具优先展示；分类节点仍然只负责浏览，不改变当前绘图模式。
-    wxTreeItemId baseId = appendCategory(wxT("编辑工具"));
-    AppendTool(baseId, wxT("选择工具"), m_imgSelect, "");
-    AppendTool(baseId, wxT("文本工具"), m_imgText, "TEXT");
-    AppendTool(baseId, wxT("删除工具"), m_imgDelete, "DELETE");
-
-    // 元件库只展示已实现的元件；分类顺序固定，避免展示复用器、运算器等不需要的分组。
-    struct CategorySpec { const char* name; bool expanded; };
-    static const std::vector<CategorySpec> visibleCategories{
-        {"输入 / 输出", true},
-        {"逻辑门", true},
-        {"线路", true},
-        {"存储", true}
-    };
-    std::unordered_map<std::string, wxTreeItemId> categories;
-    for (const auto& spec : visibleCategories)
+    m_treeCtrl->Freeze();
+    m_syncingSelection = true;
+    m_treeCtrl->SetActiveItem({});
+    m_treeCtrl->DeleteAllItems();
+    m_tools.clear();
+    const auto root = m_treeCtrl->AddRoot(wxS("电路元件"));
+    const auto query = m_filter->GetValue().Trim().Trim(false).Upper();
+    for (const wxString& category : {wxS("编辑工具"), wxS("输入 / 输出"), wxS("逻辑门"),
+        wxS("线路"), wxS("复用器"), wxS("运算器"), wxS("存储")})
     {
-        const wxTreeItemId item = appendCategory(wxString::FromUTF8(spec.name));
-        if (spec.expanded) m_treeCtrl->Expand(item);
-        categories.emplace(spec.name, item);
-    }
-    // 线路分类只展示导线和时钟；其余线路元件不进入元件库树。
-    AppendTool(categories.at("线路"), wxT("导线"), m_imgWire, "WIRE");
-
-    for (const auto& definition : ComponentRegistry::All())
-    {
-        // 标为（待实现）的元件不再显示。
-        if (!definition.IsAvailable()) continue;
-        const std::string category(definition.category);
-        if (category == "线路")
+        wxTreeItemId parent;
+        const auto append = [&](const wxString& label, int image, const wxString& type) {
+            if (!query.empty() && !category.Contains(query) && !label.Upper().Contains(query) &&
+                !type.Contains(query)) return;
+            if (!parent.IsOk())
+            {
+                parent = m_treeCtrl->AppendItem(root, category, m_imgFolder, m_imgFolder);
+                m_treeCtrl->SetItemBold(parent, true);
+                m_treeCtrl->SetItemTextColour(parent, Theme::Get(UiColor::TextSecondary));
+            }
+            AppendTool(parent, label, image, type);
+        };
+        if (category == wxS("编辑工具"))
         {
-            // 线路分类只留导线和时钟，其余线路元件不显示。
-            if (definition.type != "CLOCK") continue;
+            append(wxS("选择"), m_imgSelect, "");
+            append(wxS("文本"), m_imgText, "TEXT");
+            append(wxS("删除"), m_imgDelete, "DELETE");
         }
-        auto position = categories.find(category);
-        if (position == categories.end()) continue;
-        AppendTool(position->second,
-            wxString::FromUTF8(definition.displayName.data(), definition.displayName.size()),
-            m_componentIcons.at(std::string(definition.type)),
-            wxString::FromUTF8(definition.type.data(), definition.type.size()));
+        if (category == wxS("线路")) append(wxS("导线"), m_imgWire, "WIRE");
+        for (const auto& definition : ComponentRegistry::All())
+        {
+            if (!definition.IsAvailable() || category != wxString::FromUTF8(definition.category.data(), definition.category.size())) continue;
+            const std::string type(definition.type);
+            append(wxString::FromUTF8(definition.displayName.data(), definition.displayName.size()),
+                m_componentIcons.at(type), wxString::FromUTF8(type));
+        }
+        if (parent.IsOk() && (!query.empty() || category == wxS("输入 / 输出") || category == wxS("逻辑门")))
+            m_treeCtrl->Expand(parent);
     }
-    m_treeCtrl->Expand(baseId);
+    if (m_tools.empty())
+    {
+        const auto item = m_treeCtrl->AppendItem(root, wxS("未找到元件"));
+        m_treeCtrl->SetItemTextColour(item, Theme::Get(UiColor::TextMuted));
+    }
+    m_syncingSelection = false;
+    SelectTool(m_selectedType);
+    m_treeCtrl->Thaw();
 }
+
 wxRect Toolbox::GetToolRect(const wxString& type)
 {
+    if (!m_filter->IsEmpty()) m_filter->Clear();
     for (const auto& tool : m_tools)
     {
         if (tool.first != type)

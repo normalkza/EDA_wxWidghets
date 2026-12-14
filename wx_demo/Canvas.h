@@ -43,6 +43,8 @@ public:
     bool HandleEditCommand(int command);
     bool Undo();
     bool CanUndo() const;
+    bool Redo();
+    bool CanRedo() const;
     bool RotateSelection(int degrees = 90);
     bool HasSelectedComponent() const;
     bool HasSelectedInput() const;
@@ -91,6 +93,7 @@ public:
     bool IsModified() const { return m_modified; }
     void MarkSaved();
     void SetModifiedCallback(std::function<void()> callback) { m_modifiedCallback = std::move(callback); }
+    void ShowNotice(const wxString& message);
     void SetStatusCallback(std::function<void(const wxString&)> callback) { m_statusCallback = std::move(callback); }
     void SetWireSelectionCallback(std::function<void(const WireConnection*)> callback) { m_wireSelectionCallback = std::move(callback); }
     void SetTextSelectionCallback(std::function<void(const wxRect&, int)> callback) { m_textSelectionCallback = std::move(callback); }
@@ -124,6 +127,7 @@ private:
     void ResetDocument();
     int NextComponentId() const;
     void OnPaint(wxPaintEvent& event);
+    void PaintRegion(wxDC& dc, const wxRect& region);
     void OnLeftDown(wxMouseEvent& event);
     void OnLeftUp(wxMouseEvent& event);
     void OnDoubleClick(wxMouseEvent& event);
@@ -239,6 +243,7 @@ private:
     bool m_loadingDocument = false;
     static constexpr std::size_t m_undoLimit = 50;
     std::vector<CircuitDocument> m_undoHistory;
+    std::vector<CircuitDocument> m_redoHistory;
     CircuitDocument m_savedDocument;
     std::optional<CircuitDocument> m_dragUndoDocument;
     std::optional<CircuitDocument> m_textTransformUndoDocument;
@@ -271,6 +276,8 @@ private:
     wxPoint m_textEnd;
     std::function<void(const wxRect&, int)> m_textSelectionCallback;
     wxTimer m_textTimer;
+    wxTimer m_noticeTimer;
+    wxString m_notice;
     int m_textTransformIndex = -1;
     int m_textTransformHandle = -1;
     wxRect m_textTransformRect;
@@ -284,6 +291,7 @@ private:
     bool m_snapEnabled = true;
     wxColour m_gridColour = Theme::Get(UiColor::GridMinor);
     wxBitmap m_gridBitmap;
+    wxBitmap m_paintBuffer;
 
     wxDECLARE_EVENT_TABLE();
 };

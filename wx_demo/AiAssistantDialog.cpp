@@ -20,7 +20,7 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     Theme::BindBg(this, UiColor::WindowBg);
     Theme::BindFg(this, UiColor::Text);
     SetFont(wxFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI"))));
-    SetMinSize(FromDIP(wxSize(410, 330)));
+    Theme::FitWindow(this, wxSize(410, 350));
 
     m_history = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
         wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
@@ -49,7 +49,13 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     auto* modes = new wxBoxSizer(wxHORIZONTAL);
     auto* modeLabel = new wxStaticText(this, wxID_ANY, wxS("模式"));
     modes->Add(modeLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-    modes->Add(m_mode, 1, wxRIGHT, FromDIP(8)); modes->Add(m_reset);
+    modes->Add(m_mode, 1, wxRIGHT, FromDIP(8));
+    if (AiSession::Get().IsOffline())
+    {
+        modeLabel->Hide();
+        m_mode->Hide();
+    }
+    else modes->Add(m_reset);
     auto* options = new wxBoxSizer(wxHORIZONTAL);
     options->Add(m_images, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
     options->Add(m_improve, 0, wxALIGN_CENTER_VERTICAL);
@@ -62,6 +68,7 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
     m_runQuick = new wxButton(this, wxID_ANY, wxS("快捷执行"));
     auto* localOptions = new wxBoxSizer(wxHORIZONTAL);
     localOptions->Add(m_quick, 1, wxRIGHT, FromDIP(8)); localOptions->Add(m_runQuick);
+    if (AiSession::Get().IsOffline()) localOptions->Add(m_reset, 0, wxLEFT, FromDIP(8));
     m_offlineOptions = localOptions;
 
     for (wxWindow* control : {static_cast<wxWindow*>(m_history), static_cast<wxWindow*>(m_question),
@@ -75,18 +82,20 @@ AiAssistantDialog::AiAssistantDialog(wxWindow* parent, Canvas& canvas)
             static_cast<wxWindow*>(m_reset), static_cast<wxWindow*>(m_runQuick)})
         Theme::BindBg(control, UiColor::Surface);
 
+    Theme::BindBg(m_apply, UiColor::Accent);
+    Theme::BindFg(m_apply, UiColor::CanvasBg);
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     buttons->Add(m_status, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
     buttons->Add(m_cancel, 0, wxRIGHT, FromDIP(6));
     buttons->Add(m_guide, 0, wxRIGHT, FromDIP(6));
     buttons->Add(m_apply);
     auto* content = new wxBoxSizer(wxVERTICAL);
-    content->Add(modes, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
+    content->Add(modes, 0, wxEXPAND | wxBOTTOM, AiSession::Get().IsOffline() ? 0 : FromDIP(10));
+    content->Add(localOptions, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(m_history, 1, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(inputLabel, 0, wxBOTTOM, FromDIP(5));
     content->Add(m_question, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(options, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
-    content->Add(localOptions, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
     content->Add(buttons, 0, wxEXPAND);
     auto* outer = new wxBoxSizer(wxVERTICAL);
     outer->Add(content, 1, wxEXPAND | wxALL, FromDIP(12));
@@ -358,6 +367,7 @@ void AiAssistantDialog::UpdateButtons()
     m_guide->Enable(!busy && !m_ownerClosing);
     m_apply->Enable(!busy && !m_ownerClosing);
     m_cancel->Enable(busy && !m_stopping && !m_ownerClosing);
+    if (m_cancel->Show(busy)) Layout();
 }
 
 void AiAssistantDialog::AppendHistory(const wxString& title, const wxString& text)

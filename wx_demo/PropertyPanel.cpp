@@ -99,7 +99,7 @@ PropertyPanel::PropertyPanel(wxWindow* parent)
 
     m_content = new wxPanel(m_viewport);
     Theme::BindBg(m_content, UiColor::CardBg);
-    m_grid = new wxFlexGridSizer(2, FromDIP(8), FromDIP(10));
+    m_grid = new wxFlexGridSizer(2, FromDIP(5), FromDIP(10));
     m_grid->AddGrowableCol(1, 1);
     auto* contentSizer = new wxBoxSizer(wxVERTICAL);
     contentSizer->Add(m_grid, 0, wxEXPAND | wxALL, FromDIP(12));
@@ -220,7 +220,7 @@ void PropertyPanel::SetRows(const wxString& title,
             if (valueCell)
             {
                 auto* badgeSizer = new wxBoxSizer(wxHORIZONTAL);
-                badgeSizer->Add(value, 1, wxEXPAND | wxALL, FromDIP(6));
+                badgeSizer->Add(value, 1, wxEXPAND | wxALL, FromDIP(4));
                 valueCell->SetSizer(badgeSizer);
                 m_grid->Add(valueCell, 0, wxEXPAND);
             }
@@ -319,26 +319,25 @@ void PropertyPanel::ShowComponent(const Component* component, int x, int y, int 
     if (component->SupportsVariableInputs())
         ShowGateSettings(static_cast<int>(component->inputs.size()));
     std::vector<std::pair<wxString, wxString>> rows = {
-        {wxT("X 坐标"), wxString::Format("%d", x)},
-        {wxT("Y 坐标"), wxString::Format("%d", y)},
-        {wxT("旋转角度"), wxString::Format(wxT("%d°"), rotation)},
-        {wxT("输入引脚"), wxString::Format("%llu", static_cast<unsigned long long>(component->inputs.size()))},
-        {wxT("输出引脚"), wxString::Format("%llu", static_cast<unsigned long long>(component->outputs.size()))}
+        {wxT("位置"), wxString::Format(wxS("%d, %d"), x, y)},
+        {wxT("旋转"), wxString::Format(wxT("%d°"), rotation)}
     };
     const wxString type = wxString::FromUTF8(component->name.c_str());
     if (type == "INPUT" || type == "BUTTON" || type == "CONSTANT" ||
-        type == "CLOCK" || type == "DFF" || type == "PROBE")
+        type == "CLOCK" || ComponentRegistry::HasClockEdge(component->name) || type == "PROBE")
         m_timingSettings->Show();
-    if (type == "INPUT" && !component->outputs.empty())
-        rows.push_back({wxT("当前值"), component->outputs[0].value == LogicValue::High ? wxT("1") : wxT("0")});
-    if (type == "OUTPUT" && !component->inputs.empty())
-        rows.push_back({wxT("当前值"), component->inputs[0].value == LogicValue::High ? wxT("1") : wxT("0")});
-    for (const auto& pin : component->inputs)
-        rows.push_back({wxT("输入 ") + wxString::FromUTF8(pin.name.c_str()),
-            pin.value == LogicValue::High ? wxT("1") : wxT("0")});
-    for (const auto& pin : component->outputs)
-        rows.push_back({wxT("输出 ") + wxString::FromUTF8(pin.name.c_str()),
-            pin.value == LogicValue::High ? wxT("1") : wxT("0")});
+    const auto pinRow = [&](const wxString& label, const auto& pin) {
+        rows.push_back({label, pin.value == LogicValue::High ? wxT("1") : wxT("0")});
+    };
+    if (component->inputs.size() + component->outputs.size() == 1)
+        pinRow(wxT("当前值"), component->inputs.empty() ? component->outputs.front() : component->inputs.front());
+    else
+    {
+        for (const auto& pin : component->inputs)
+            pinRow(wxT("输入 ") + wxString::FromUTF8(pin.name), pin);
+        for (const auto& pin : component->outputs)
+            pinRow(wxT("输出 ") + wxString::FromUTF8(pin.name), pin);
+    }
     SetRows(DisplayName(type), rows);
 }
 

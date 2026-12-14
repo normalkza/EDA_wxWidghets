@@ -15,7 +15,7 @@ description: 使用 wx_demo 当前画布的元件、连线、文字、选择状�
 
 操作必须引用最新快照中的对象；新增对象使用以 n 开头的唯一别名，同一批后续操作可引用这个别名。下一轮改用新快照分配的正式引用。w、t 下标在修改后可能改变，不复用旧下标。
 
-唯一可调用的工具名是 edit_circuit；add_component、add_wire 等是 operations 数组中的 op 值，不是独立工具。add_component 的 ref 例如 n_and1，不能用 A、and1 或可见标识代替；inputCount 表示实际输入引脚数量，不是位宽。不存在可直接添加的 ADDER 单元，半/全加器必须用 XOR、AND、OR 和端口组合搭建。
+唯一可调用的工具名是 edit_circuit；add_component、add_wire 等是 operations 数组中的 op 值，不是独立工具。add_component 的 ref 例如 n_and1，不能用 A、and1 或可见标识代替；inputCount 表示实际输入引脚数量，不是位宽。教学用半/全加器默认用 XOR、AND、OR 和端口搭建。指定使用运算器时可用 ADDER（A、B、CIN → SUM、COUT）或 SUBTRACTOR（A、B、BIN → DIFF、BOUT），均为 3 个输入。SPLITTER 将 IN 复制到 Y0、Y1。DEMUX 按 S 将 IN 送到 Y0 或 Y1。REGISTER 为 D、CLK → Q。REGISTER、DFF 可用 fallingEdge 选择触发沿。
 
 - 用 update_component 改坐标、旋转角度、输入数、电平或时序参数。更换元件类型时删除原元件并重新添加及接线。删除元件会同时删除其连线，不再重复删除这些线。
 - 用 add_wire 连接现有或本次新建元件；重新接线先删除旧线。不得重复驱动同一输入，不制造组合逻辑反馈环路。

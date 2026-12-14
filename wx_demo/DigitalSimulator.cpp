@@ -76,10 +76,10 @@ bool DigitalSimulator::Compile(const CircuitDocument& document, std::uint64_t re
             const auto target = candidate.m_byId.at(wire.targetId);
             auto& targetNode = candidate.m_nodes[target];
             targetNode.inputs[wire.targetPin] = Driver{source, static_cast<std::size_t>(wire.sourcePin)};
-            if (targetNode.design.type == "DFF" && wire.targetPin == 1 &&
+            if (ComponentRegistry::IsDataStorage(targetNode.design.type) && wire.targetPin == 1 &&
                 !IsClockSource(candidate.m_nodes[source].design.type))
             {
-                error = wxString::Format(wxS("DFF %d 的 CLK 只能由 CLOCK、INPUT、BUTTON 或 COUNTER 直接驱动；当前源为元件 %d。"),
+                error = wxString::Format(wxS("时序元件 %d 的 CLK 只能由 CLOCK、INPUT、BUTTON 或 COUNTER 直接驱动；当前源为元件 %d。"),
                     wire.targetId, wire.sourceId);
                 return false;
             }
@@ -92,7 +92,7 @@ bool DigitalSimulator::Compile(const CircuitDocument& document, std::uint64_t re
                 return false;
             }
             // D and CLK are sampled; only asynchronous control pins are immediate.
-            if (targetNode.design.type == "DFF" && wire.targetPin < 2) continue;
+            if (ComponentRegistry::IsDataStorage(targetNode.design.type) && wire.targetPin < 2) continue;
             // Counter CLK and D bits are sampled only at an active edge. EN,
             // LOAD and DIR also affect CARRY combinationally, so they stay in
             // the topological order; only CLR is an immediate state control.
@@ -156,7 +156,7 @@ bool DigitalSimulator::Initialize(wxString& error)
     Settle();
     for (auto& node : m_nodes)
     {
-        if (node.design.type == "DFF")
+        if (ComponentRegistry::IsDataStorage(node.design.type))
             node.previousClock = node.component->inputs[1].value;
         else if (node.design.type == "COUNTER")
             node.previousClock = node.component->inputs[CounterComponent::PinClk].value;
@@ -425,7 +425,7 @@ bool DigitalSimulator::ProcessTimeUnchecked(std::int64_t timeNs, wxString& error
         for (std::size_t index = 0; index < m_nodes.size(); ++index)
         {
             auto& node = m_nodes[index];
-            if (node.design.type != "DFF") continue;
+            if (!ComponentRegistry::IsDataStorage(node.design.type)) continue;
             const auto& inputs = node.component->inputs;
             const bool rising = node.previousClock == LogicValue::Low && inputs[1].value == LogicValue::High;
             const bool falling = node.previousClock == LogicValue::High && inputs[1].value == LogicValue::Low;
@@ -467,7 +467,7 @@ bool DigitalSimulator::ProcessTimeUnchecked(std::int64_t timeNs, wxString& error
     // clock is driven by another state element sees the edge on the next slot.
     for (auto& node : m_nodes)
     {
-        if (node.design.type == "DFF")
+        if (ComponentRegistry::IsDataStorage(node.design.type))
             node.previousClock = node.component->inputs[1].value;
         else if (node.design.type == "COUNTER")
             node.previousClock = node.component->inputs[CounterComponent::PinClk].value;

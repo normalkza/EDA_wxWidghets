@@ -37,10 +37,18 @@ wxEND_EVENT_TABLE()
 Canvas::Canvas(wxWindow* parent, wxClipboard* clipboard)
     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
         wxFULL_REPAINT_ON_RESIZE), m_dragTimer(this),
-    m_clipboard(clipboard ? clipboard : wxTheClipboard), m_textTimer(this)
+    m_clipboard(clipboard ? clipboard : wxTheClipboard), m_textTimer(this), m_noticeTimer(this)
 {
     Theme::BindBg(this, UiColor::CanvasBg);
     SetBackgroundStyle(wxBG_STYLE_PAINT);
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        const auto size = GetClientSize();
+        if (size.x <= 0 || size.y <= 0 || !IsShownOnScreen()) return;
+        // Paint the exposed area before Windows presents this resize step.
+        Refresh(false);
+        Update();
+    });
 
     Bind(wxEVT_THEME_CHANGED, [this](wxCommandEvent&) {
         m_gridColour = Theme::Get(UiColor::GridMinor);
@@ -61,6 +69,7 @@ Canvas::Canvas(wxWindow* parent, wxClipboard* clipboard)
         });
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { UpdateTextInput(); }, m_textTimer.GetId());
     Bind(wxEVT_TIMER, &Canvas::OnDragTimer, this, m_dragTimer.GetId());
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowNotice(wxEmptyString); }, m_noticeTimer.GetId());
     m_textTimer.Start(150);
     m_savedDocument.formatVersion = m_formatVersion;
 }
@@ -156,8 +165,16 @@ void Canvas::OnLeftDown(wxMouseEvent& event)
 
     if (comp)
     {
+        const wxRect bounds = GetComponentRect({ comp, 0, 0, 0, 0 });
+        const int step = m_snapEnabled ? m_gridSize : 1;
+        const auto fit = [step](int position, int minimum, int maximum) {
+            const int low = (minimum + step - 1) / step * step;
+            return std::clamp(position, low, std::max(low, maximum / step * step));
+        };
+        x = fit(x, -bounds.x, GetClientSize().x - bounds.GetRight() - 1);
+        y = fit(y, -bounds.y, GetClientSize().y - bounds.GetBottom() - 1);
         RecordUndo();
-        if (typeId == "CLOCK" || typeId == "DFF" || typeId == "COUNTER" || typeId == "PROBE" ||
+        if (typeId == "CLOCK" || ComponentRegistry::HasClockEdge(typeId) || typeId == "PROBE" ||
             typeId == "BUTTON" || typeId == "LED" || typeId == "CONSTANT") m_formatVersion = 3;
         const int componentId = NextComponentId();
         m_components.push_back({ comp, x, y, componentId, 0, false });
@@ -449,6 +466,8 @@ void Canvas::OnKeyDown(wxKeyEvent& event)
     else if (event.ControlDown() && !event.AltDown() && !event.ShiftDown() &&
         (event.GetKeyCode() == 'Z' || event.GetKeyCode() == 'D'))
         HandleEditCommand(event.GetKeyCode() == 'Z' ? wxID_UNDO : wxID_DELETE);
+    else if (event.ControlDown() && !event.AltDown() && event.GetKeyCode() == 'Y')
+        HandleEditCommand(wxID_REDO);
     else if (IsEditingText())
         event.Skip(); // 编辑文字时，交给原生控件处理剪贴板和退格。
     else if (event.GetKeyCode() == 'R' && !event.ControlDown() && !event.AltDown())
@@ -481,6 +500,7 @@ bool Canvas::HandleEditCommand(int command)
         auto* editor = static_cast<wxTextCtrl*>(wxWindow::FindFocus());
         if (command == wxID_COPY) editor->Copy();
         else if (command == wxID_UNDO) UndoText(*editor);
+        else if (command == wxID_REDO) editor->Redo();
         else if (command == wxID_CUT) editor->Cut();
         else if (command == wxID_PASTE) editor->Paste();
         else if (command == wxID_DELETE)
@@ -497,6 +517,7 @@ bool Canvas::HandleEditCommand(int command)
     if (command == wxID_PASTE) return PasteSelection();
     if (command == wxID_DELETE) return DeleteSelection();
     if (command == wxID_UNDO) return Undo();
+    if (command == wxID_REDO) return Redo();
     return false;
 }
 
@@ -522,19 +543,23 @@ bool Canvas::CopySelection()
     std::ostringstream stream;
     wxString plainText;
     bool text = false;
-    stream << "WX_DEMO_2 ";
+    stream << "WX_DEMO_3 ";
     if (m_selectedIndex >= 0 && m_selectedIndex < static_cast<int>(m_components.size()))
     {
         const auto& pc = m_components[m_selectedIndex];
         std::string inputs, outputs;
         for (const auto& pin : pc.comp->inputs) inputs += pin.value == LogicValue::High ? '1' : '0';
         for (const auto& pin : pc.comp->outputs) outputs += pin.value == LogicValue::High ? '1' : '0';
-        if (ComponentRegistry::SupportsInitialLevel(pc.comp->name) && pc.initialHigh)
-            outputs = *pc.initialHigh ? "1" : "0";
+        if (ComponentRegistry::SupportsInitialLevel(pc.comp->name) && pc.initialHigh && !outputs.empty())
+            outputs[0] = *pc.initialHigh ? '1' : '0';
         stream << "COMPONENT " << std::quoted(pc.comp->name) << ' ' << pc.x << ' ' << pc.y
             << ' ' << std::quoted(inputs) << ' ' << std::quoted(outputs) << ' ' << pc.rotation
             << ' ' << pc.parameters.clockPeriodNs << ' ' << pc.parameters.clockHighNs
-            << ' ' << pc.parameters.clockStartNs << ' ' << std::quoted(pc.parameters.probeLabel);
+            << ' ' << pc.parameters.clockStartNs << ' ' << std::quoted(pc.parameters.probeLabel)
+            << ' ' << pc.parameters.fallingEdge << ' ' << pc.parameters.counterMax
+            << ' ' << pc.parameters.counterInitial << ' ' << pc.parameters.waveform.size();
+        for (const auto& edge : pc.parameters.waveform)
+            stream << ' ' << edge.timeNs << ' ' << edge.high;
     }
     else if (m_selectedTextIndex >= 0 && m_selectedTextIndex < static_cast<int>(m_textBoxes.size()))
     {
@@ -592,7 +617,8 @@ bool Canvas::PasteSelection()
     std::istringstream stream(payload);
     std::string magic, kind, type, inputs, outputs, text;
     int x = 0, y = 0, width = 0, height = 0, pointSize = 14, scrollY = 0, rotation = 0;
-    if (!(stream >> magic >> kind) || (magic != "WX_DEMO_1" && magic != "WX_DEMO_2")) return false;
+    if (!(stream >> magic >> kind) ||
+        (magic != "WX_DEMO_1" && magic != "WX_DEMO_2" && magic != "WX_DEMO_3")) return false;
     CircuitComponentData parameters;
     std::unique_ptr<Component> component;
     if (kind == "COMPONENT")
@@ -603,29 +629,37 @@ bool Canvas::PasteSelection()
         // 旧剪贴板未写入角度，仍按 0 度粘贴。
         if (!stream.eof() && (!(stream >> rotation) || rotation < 0 || rotation >= 360 || rotation % 90 != 0))
             return false;
-        if (magic == "WX_DEMO_2" && !(stream >> parameters.clockPeriodNs >> parameters.clockHighNs >>
+        if (magic != "WX_DEMO_1" && !(stream >> parameters.clockPeriodNs >> parameters.clockHighNs >>
             parameters.clockStartNs >> std::quoted(parameters.probeLabel))) return false;
+        if (magic == "WX_DEMO_3")
+        {
+            std::size_t count = 0;
+            if (!(stream >> parameters.fallingEdge >> parameters.counterMax >> parameters.counterInitial >> count)
+                || count > CircuitLimits::MaxWaveformEdges) return false;
+            parameters.waveform.resize(count);
+            for (auto& edge : parameters.waveform)
+                if (!(stream >> edge.timeNs >> edge.high)) return false;
+        }
+        else if (type == "DFF" && outputs.size() == 1 && inputs.size() != 3)
+            outputs.push_back(outputs[0] == '0' ? '1' : '0');
         if (inputs.size() > MultiInputGate::MaxInputCount) return false;
         component = ComponentRegistry::Create(type, static_cast<int>(inputs.size()));
         if (!component || inputs.size() != component->inputs.size() ||
             outputs.size() != component->outputs.size() ||
             inputs.find_first_not_of("01") != std::string::npos ||
             outputs.find_first_not_of("01") != std::string::npos) return false;
-        for (std::size_t i = 0; i < inputs.size(); ++i)
-            component->inputs[i].value = inputs[i] == '1' ? LogicValue::High : LogicValue::Low;
-        for (std::size_t i = 0; i < outputs.size(); ++i)
-            component->outputs[i].value = outputs[i] == '1' ? LogicValue::High : LogicValue::Low;
-        parameters = [&] {
-            parameters.id = 1; parameters.type = type; parameters.inputCount = static_cast<int>(inputs.size());
-            parameters.high = ComponentRegistry::SupportsInitialLevel(type) && !outputs.empty() && outputs[0] == '1';
-            parameters.rotation = rotation;
-            return parameters;
-            }();
+        parameters.id = 1;
+        parameters.type = type;
+        parameters.inputCount = static_cast<int>(inputs.size());
+        parameters.high = ComponentRegistry::SupportsInitialLevel(type) && !outputs.empty() && outputs[0] == '1';
+        parameters.rotation = rotation;
         CircuitDocument check;
         check.formatVersion = 3;
         check.components.push_back(parameters);
         wxString parameterError;
         if (!CircuitFile::Validate(check, parameterError)) return false;
+        component = CircuitFile::CreateComponent(parameters);
+        if (!component) return false;
         const wxRect bounds = GetComponentRect({ component.get(), 0, 0, 0, rotation });
         width = bounds.GetRight() + 1;
         height = bounds.GetBottom() + 1;
@@ -655,9 +689,9 @@ bool Canvas::PasteSelection()
         RecordUndo();
         const bool initialHigh = ComponentRegistry::SupportsInitialLevel(component->name) &&
             component->outputs[0].value == LogicValue::High;
-        if (component->name == "CLOCK" || component->name == "DFF" || component->name == "COUNTER" ||
+        if (component->name == "CLOCK" || ComponentRegistry::HasClockEdge(component->name) ||
             component->name == "PROBE" || component->name == "BUTTON" || component->name == "LED" ||
-            component->name == "CONSTANT" || !parameters.probeLabel.empty()) m_formatVersion = 3;
+            component->name == "CONSTANT" || !parameters.probeLabel.empty() || !parameters.waveform.empty()) m_formatVersion = 3;
         m_components.push_back({ component.get(), x, y, NextComponentId(), rotation, initialHigh, parameters });
         component.release();
         m_selectedIndex = static_cast<int>(m_components.size()) - 1;
@@ -864,6 +898,17 @@ Canvas::GateGeometry Canvas::GetGateGeometry(const Component& component) const
     if (type == "DFF" && component.inputs.size() == 4) return { 100, 120, 0, 110,
         { wxPoint(0, 40), wxPoint(0, 80), wxPoint(50, 0), wxPoint(50, 120) },
         { wxPoint(110, 40), wxPoint(110, 80) } };
+    if (type == "SPLITTER" || type == "DEMUX" || type == "ADDER" ||
+        type == "SUBTRACTOR" || type == "REGISTER")
+    {
+        GateGeometry block{ 120, 120, 0, 120, {}, {} };
+        for (std::size_t i = 0; i < component.inputs.size(); ++i)
+            block.inputs.emplace_back(0, component.inputs.size() == 1 ? 60 :
+                40 + int(i) * (component.inputs.size() == 2 ? 40 : 20));
+        for (std::size_t i = 0; i < component.outputs.size(); ++i)
+            block.outputs.emplace_back(120, component.outputs.size() == 1 ? 60 : 40 + int(i) * 40);
+        return block;
+    }
     if (type == "COUNTER") return { 120, 200, 0, 120,
         { wxPoint(0, 20), wxPoint(0, 40), wxPoint(0, 60), wxPoint(0, 80),
           wxPoint(0, 100), wxPoint(0, 120), wxPoint(0, 140), wxPoint(0, 165), wxPoint(0, 190) },
@@ -1135,22 +1180,76 @@ void Canvas::SetGateInputCount(int count)
     RecomputeCircuit();
 }
 
-void Canvas::OnPaint(wxPaintEvent& event)
+void Canvas::ShowNotice(const wxString& message)
 {
-    const wxRect updateRect = GetUpdateRegion().GetBox();
-    wxAutoBufferedPaintDC dc(this);
+    if (message.empty() && m_notice.empty()) return;
+    m_notice = message;
+    m_notice.Replace("\n", " ");
+    if (m_notice.empty()) m_noticeTimer.Stop();
+    else m_noticeTimer.StartOnce(m_notice.size() > 24 ? 6000 : 2700);
+    const int height = FromDIP(52);
+    RefreshRect(wxRect(0, GetClientSize().y - height, GetClientSize().x, height), false);
+}
+
+void Canvas::OnPaint(wxPaintEvent&)
+{
+    wxRect dirty = GetUpdateRegion().GetBox();
+    wxPaintDC target(this);
+    const wxRect client = GetClientRect();
+    if (client.IsEmpty()) return;
+    if (dirty.IsEmpty()) dirty = client;
+    dirty.Intersect(client);
+    if (dirty.IsEmpty()) return;
+
+    // Grow in chunks instead of allocating a full bitmap on every pixel of
+    // a live resize. Only copy freshly painted pixels to the window.
+    const wxSize capacity = m_paintBuffer.IsOk() ? m_paintBuffer.GetSize() : wxSize(0, 0);
+    if (client.width > capacity.x || client.height > capacity.y)
+    {
+        const auto roundUp = [](int n) { return (n + 255) / 256 * 256; };
+        wxBitmap next(std::max(roundUp(client.width), capacity.x),
+            std::max(roundUp(client.height), capacity.y));
+        if (!next.IsOk()) { PaintRegion(target, dirty); return; }
+        m_paintBuffer = next;
+    }
+    wxMemoryDC frame(m_paintBuffer);
+    if (!frame.IsOk()) { PaintRegion(target, dirty); return; }
+    frame.SetFont(GetFont());
+    PaintRegion(frame, dirty);
+    if (!target.Blit(dirty.x, dirty.y, dirty.width, dirty.height, &frame, dirty.x, dirty.y))
+        PaintRegion(target, dirty);
+}
+
+void Canvas::PaintRegion(wxDC& dc, const wxRect& updateRect)
+{
     wxDCClipper clip(dc, updateRect);
     DrawCanvas(dc, updateRect);
+    // Keep transient feedback out of saved designs and assistant screenshots.
+    if (!m_notice.empty())
+    {
+        const int pad = FromDIP(10), height = FromDIP(32);
+        const wxSize size = GetClientSize();
+        if (size.x <= pad * 4 || size.y <= height + pad) return;
+        dc.SetFont(GetFont());
+        const auto text = wxControl::Ellipsize(m_notice, dc, wxELLIPSIZE_MIDDLE, size.x - 4 * pad);
+        const wxRect rect(pad, size.y - height - pad, dc.GetTextExtent(text).x + 2 * pad, height);
+        dc.SetBrush(wxBrush(Theme::Get(UiColor::Surface)));
+        dc.SetPen(wxPen(Theme::Get(UiColor::Border)));
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
+        dc.DrawRoundedRectangle(rect, FromDIP(6));
+        dc.DrawLabel(text, rect, wxALIGN_CENTER);
+    }
 }
 
 void Canvas::UpdateGridBitmap()
 {
-    const wxSize size = GetClientSize();
-    if (size.x <= 0 || size.y <= 0) return;
-    if (m_gridBitmap.IsOk() && m_gridBitmap.GetSize() == size) return;
+    if (m_gridBitmap.IsOk()) return;
+    // A whole number of major-grid intervals keeps tile seams invisible.
+    const wxSize size(m_gridSize * 20, m_gridSize * 20);
     m_gridBitmap = wxBitmap(size.x, size.y);
+    if (!m_gridBitmap.IsOk()) return;
     wxMemoryDC gridDC(m_gridBitmap);
-    gridDC.SetBackground(wxBrush(GetBackgroundColour()));
+    gridDC.SetBackground(wxBrush(Theme::Get(UiColor::CanvasBg)));
     gridDC.Clear();
     if (!m_gridVisible) return;
     // 保留网格缓存；用纵横线恢复方格绘图区。
@@ -1168,9 +1267,20 @@ void Canvas::UpdateGridBitmap()
 
 void Canvas::DrawCanvas(wxDC& dc, const wxRect& updateRect)
 {
-    // 网格仅在画布尺寸改变时生成；拖动时直接复制缓存。
     UpdateGridBitmap();
-    if (m_gridBitmap.IsOk()) dc.DrawBitmap(m_gridBitmap, 0, 0);
+    if (m_gridBitmap.IsOk())
+    {
+        const auto tile = m_gridBitmap.GetSize();
+        const auto region = updateRect.Intersect(GetClientRect());
+        for (int y = region.y / tile.y * tile.y; y <= region.GetBottom(); y += tile.y)
+            for (int x = region.x / tile.x * tile.x; x <= region.GetRight(); x += tile.x)
+                dc.DrawBitmap(m_gridBitmap, x, y);
+    }
+    else
+    {
+        dc.SetBackground(wxBrush(Theme::Get(UiColor::CanvasBg)));
+        dc.Clear();
+    }
     DrawWires(dc, updateRect);
 
     // 元件
@@ -1531,21 +1641,61 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
     const auto& type = pc.comp->name;
     const int x = pc.x, y = pc.y, w = geometry.width, h = geometry.height;
     const int midY = y + h / 2;
+    const auto drawPins = [&] {
+        dc.SetBrush(wxBrush(Theme::Get(UiColor::Accent)));
+        dc.SetPen(wxPen(Theme::Get(UiColor::Accent), 1));
+        for (const auto& pin : geometry.inputs)
+            dc.DrawCircle(x + pin.x, y + pin.y, 3);
+        dc.SetBrush(wxBrush(Theme::Get(UiColor::OutputPin)));
+        dc.SetPen(wxPen(Theme::Get(UiColor::OutputPin), 1));
+        if (geometry.outputs.empty() && !pc.comp->outputs.empty())
+            dc.DrawCircle(x + geometry.outputX, midY, 3);
+        for (const auto& pin : geometry.outputs)
+            dc.DrawCircle(x + pin.x, y + pin.y, 3);
+    };
+    if (type == "SPLITTER" || type == "DEMUX" || type == "ADDER" ||
+        type == "SUBTRACTOR" || type == "REGISTER")
+    {
+        dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
+        dc.SetBrush(wxBrush(Theme::Get(UiColor::ComponentFill)));
+        dc.DrawRoundedRectangle(x, y, w, h, 6);
+        dc.SetFont(wxFontInfo(wxSize(0, 14)).Bold());
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
+        dc.DrawLabel(wxString::FromUTF8(type), wxRect(x, y + 7, w, 20), wxALIGN_CENTER);
+        dc.SetFont(wxFontInfo(wxSize(0, 13)));
+        for (std::size_t i = 0; i < geometry.inputs.size(); ++i)
+        {
+            wxString label = wxString::FromUTF8(pc.comp->inputs[i].name);
+            if (label == "CLK") label += pc.parameters.fallingEdge ? wxS(" ↓") : wxS(" ↑");
+            dc.DrawLabel(label, wxRect(x + 10, y + geometry.inputs[i].y - 10, 46, 20), wxALIGN_CENTER_VERTICAL);
+        }
+        for (std::size_t i = 0; i < geometry.outputs.size(); ++i)
+        {
+            const auto& output = pc.comp->outputs[i];
+            const bool high = output.value == LogicValue::High;
+            dc.SetTextForeground(Theme::Get(high ? UiColor::High : UiColor::TextSecondary));
+            dc.DrawLabel(wxString::FromUTF8(output.name) + (high ? wxS(" 1") : wxS(" 0")),
+                wxRect(x + w - 68, y + geometry.outputs[i].y - 10, 58, 20), wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL);
+        }
+        dc.SetTextForeground(Theme::Get(UiColor::Text));
+        drawPins();
+        return;
+    }
     if (type == "COUNTER")
     {
         dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
         dc.SetBrush(wxBrush(Theme::Get(UiColor::ComponentFill)));
         dc.DrawRoundedRectangle(x, y, w, h, 6);
-        dc.SetFont(wxFontInfo(9).Bold());
+        dc.SetFont(wxFontInfo(wxSize(0, 13)).Bold());
         dc.SetTextForeground(Theme::Get(UiColor::Text));
         dc.DrawLabel(wxT("COUNTER"), wxRect(x + 8, y + 2, w - 16, 18), wxALIGN_CENTER);
         int value = 0;
         for (std::size_t bit = 0; bit < 4; ++bit)
             if (pc.comp->outputs[bit].value == LogicValue::High) value |= 1 << bit;
-        dc.SetFont(wxFontInfo(9).Bold());
+        dc.SetFont(wxFontInfo(wxSize(0, 13)).Bold());
         dc.DrawLabel(wxString::Format(wxT("%d / %d"), value, pc.parameters.counterMax),
-            wxRect(x + 20, y + 150, w - 40, 18), wxALIGN_CENTER);
-        dc.SetFont(wxFontInfo(8));
+            wxRect(x + 32, y + 174, w - 44, 18), wxALIGN_CENTER);
+        dc.SetFont(wxFontInfo(wxSize(0, 12)));
         for (std::size_t i = 0; i < geometry.inputs.size(); ++i)
             dc.DrawText(wxString::FromUTF8(pc.comp->inputs[i].name), x + 7, y + geometry.inputs[i].y - 6);
         for (std::size_t i = 0; i < geometry.outputs.size(); ++i)
@@ -1554,13 +1704,14 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
             dc.SetTextForeground(output.value == LogicValue::High ?
                 Theme::Get(UiColor::High) : Theme::Get(UiColor::TextSecondary));
             dc.DrawLabel(wxString::FromUTF8(output.name) + (output.value == LogicValue::High ? wxT(" 1") : wxT(" 0")),
-                wxRect(x + w - 42, y + geometry.outputs[i].y - 8, 40, 16), wxALIGN_RIGHT);
+                wxRect(x + w - 65, y + geometry.outputs[i].y - 8, 56, 16), wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL);
         }
         dc.SetTextForeground(Theme::Get(UiColor::Text));
         const int clockY = geometry.inputs[static_cast<std::size_t>(CounterComponent::PinClk)].y;
         wxPoint triangle[]{ wxPoint(x, y + clockY - 5), wxPoint(x + 5, y + clockY), wxPoint(x, y + clockY + 5) };
         dc.SetPen(wxPen(Theme::Get(UiColor::Text), 2));
         dc.DrawLines(3, triangle);
+        drawPins();
         return;
     }
     const bool inverted = type == "NOT" || type == "NAND" || type == "NOR";
@@ -1577,15 +1728,19 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
         const bool legacyControls = dualOutputDff && pc.comp->inputs.size() == 4;
         dc.DrawRoundedRectangle(x, y + (legacyControls ? 10 : 0), w,
             h - (legacyControls ? 20 : 0), 5);
-        dc.SetFont(wxFontInfo(9).Bold());
+        dc.SetFont(wxFontInfo(wxSize(0, 13)).Bold());
         dc.SetTextForeground(Theme::Get(UiColor::Text));
-        dc.DrawLabel(wxString::FromUTF8(type),
-            wxRect(x + 14, y + (legacyControls ? 52 : dualOutputDff ? 32 : 4), w - 20, 20), wxALIGN_CENTER);
-        dc.SetFont(wxFontInfo(8));
+        const auto title = type == "COMPARATOR" ? wxString("CMP") :
+            type == "CONSTANT" ? wxString("CONST") : wxString::FromUTF8(type);
+        const bool multi = type == "COMPARATOR" || type == "MUX" || type == "DFF";
+        const int titleY = multi ? h / 2 - 10 : 4;
+        const int offset = type == "COMPARATOR" ? -7 : multi && !dualOutputDff ? 9 : 0;
+        dc.DrawLabel(title, wxRect(x + offset, y + titleY, w, 20), wxALIGN_CENTER);
+        dc.SetFont(wxFontInfo(wxSize(0, 12)));
         if (dualOutputDff)
         {
             dc.DrawText("D", x + 8, y + (legacyControls ? 33 : 13));
-            dc.DrawText("CLK", x + 8, y + (legacyControls ? 73 : 53));
+            dc.DrawText(pc.parameters.fallingEdge ? wxS("CLK ↓") : wxS("CLK ↑"), x + 8, y + (legacyControls ? 73 : 53));
             if (legacyControls)
             {
                 dc.DrawText("SET", x + 52, y + 20);
@@ -1709,16 +1864,5 @@ void Canvas::DrawGate(wxDC& dc, const PlacedComponent& pc)
         dc.DrawCircle(x + w + radius, midY, radius);
         dc.DrawLine(x + w + 2 * radius, midY, x + geometry.outputX, midY);
     }
-    dc.SetBrush(wxBrush(Theme::Get(UiColor::Accent)));
-    dc.SetPen(wxPen(Theme::Get(UiColor::Accent), 1));
-    for (const auto& pin : geometry.inputs)
-        dc.DrawCircle(x + pin.x, y + pin.y, 3);
-    dc.SetBrush(wxBrush(Theme::Get(UiColor::OutputPin)));
-    dc.SetPen(wxPen(Theme::Get(UiColor::OutputPin), 1));
-    if (geometry.outputs.empty())
-    {
-        if (!pc.comp->outputs.empty()) dc.DrawCircle(x + geometry.outputX, midY, 3);
-    }
-    else for (const auto& pin : geometry.outputs)
-        dc.DrawCircle(x + pin.x, y + pin.y, 3);
+    drawPins();
 }

@@ -35,6 +35,8 @@ public:
     static const std::vector<ComponentDefinition>& All();
     static const ComponentDefinition* Find(std::string_view type);
     static bool SupportsInitialLevel(std::string_view type);
+    static bool IsDataStorage(std::string_view type) { return type == "DFF" || type == "REGISTER"; }
+    static bool HasClockEdge(std::string_view type) { return IsDataStorage(type) || type == "COUNTER"; }
 
     // 仅 -1 表示使用默认输入数；文件与剪贴板传入的显式数量严格校验。
     // high is the configured initial source level or initial DFF Q.

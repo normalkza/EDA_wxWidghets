@@ -1,6 +1,7 @@
 #pragma once
 
 #include "KiCadPcbImporter.h"
+#include "KiCadNetlistExporter.h"
 #include "KiCadSExpr.h"
 #include <wx/file.h>
 #include <wx/filefn.h>
@@ -224,6 +225,28 @@ inline void TestShippedBoardAndFileIO()
 inline void Run()
 {
     wxLogNull quiet;
+    CircuitDocument doc;
+    doc.formatVersion = 3;
+    doc.components = {{1,"INPUT",20,20,0},{2,"INPUT",20,100,0},{3,"ADDER",180,60,3},
+        {4,"OUTPUT",420,20,1},{5,"OUTPUT",420,120,1}};
+    doc.wires = {{1,0,3,0},{2,0,3,1},{3,0,4,0},{3,1,5,0}};
+    wxString path, error;
+    const bool keep = wxGetEnv(wxS("WX_DEMO_BOARD_EXPORT"), &path);
+    if (!keep) path = wxFileName::CreateTempFileName(wxS("wx_board_"));
+    Require(KiCadNetlistExporter::ExportBoard(doc, path, error), "create gate-level PCB layout");
+    PcbDocument board;
+    Require(KiCadPcbImporter::Load(path, board, error) && board.footprints.size() == 8 &&
+        board.footprints[3].value == "74HC86" && board.footprints[3].pads.size() == 14 &&
+        board.footprints[3].pads[0].net == board.footprints[1].pads[0].net &&
+        board.footprints[3].pads[5].net == board.footprints[6].pads[0].net &&
+        board.footprints[3].pads[6].net == 1 && board.footprints[3].pads[13].net == 2 &&
+        !board.graphics.empty(), "board has shared packages, signal and supply pads and an outline");
+    const auto original = board.originalSource;
+    doc.components.push_back({6,"REGISTER",580,120,2});
+    Require(!KiCadNetlistExporter::ExportBoard(doc, path, error) && !error.empty() &&
+        KiCadPcbImporter::Load(path, board, error) && board.originalSource == original,
+        "unsupported devices cannot overwrite an existing board");
+    if (!keep) wxRemoveFile(path);
     TestSExpression();
     TestOldFormatAndTransforms();
     TestFailureTransactions();

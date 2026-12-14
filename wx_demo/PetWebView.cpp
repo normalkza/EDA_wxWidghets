@@ -129,6 +129,8 @@ struct PetWebView::State
     bool ready = false, visible = false, pageLoaded = false, creating = false;
     bool startQueued = false, hit = false, captured = false, probePending = false, pointerInside = false;
     bool failed = false, modelReported = false, repairing = false;
+    bool sizing = false;
+    Clock::time_point resumeAfter{};
     Clock::time_point probeDeadline{}, startupDeadline{};
 
     void Notify(const wxString& text)
@@ -275,13 +277,40 @@ PetWebView::PetWebView(wxWindow* mainWindow, wxWindow* workspace)
     };
     if (mainWindow)
     {
+        // This is an owned transparent popup spanning the canvas. During a
+        // native border drag, never present a WebView surface of the old size
+        // over a newly resized canvas. Keep the model and user preference.
+        mainWindow->Bind(wxEVT_SIZING, [weak](wxSizeEvent& event) {
+            if (auto state = weak.lock(); state && state->owner.get() && !state->sizing)
+            {
+                state->sizing = true;
+                state->owner->SyncBounds();
+            }
+            event.Skip();
+        });
+        mainWindow->Bind(wxEVT_MOVE_END, [weak](wxMoveEvent& event) {
+            if (auto state = weak.lock(); state && state->owner.get() && state->sizing)
+            {
+                state->sizing = false;
+                state->resumeAfter = Clock::now() + std::chrono::milliseconds(60);
+            }
+            event.Skip();
+        });
         mainWindow->Bind(wxEVT_MOVE, sync);
-        mainWindow->Bind(wxEVT_SIZE, sync);
         mainWindow->Bind(wxEVT_ICONIZE, sync);
     }
     if (workspace)
     {
-        workspace->Bind(wxEVT_SIZE, sync);
+        workspace->Bind(wxEVT_SIZE, [weak](wxSizeEvent& event) {
+            if (auto state = weak.lock(); state && state->owner.get() && state->visible)
+            {
+                // Also cover maximization, restoring and dragging a splitter.
+                if (state->pageLoaded)
+                    state->resumeAfter = Clock::now() + std::chrono::milliseconds(120);
+                state->owner->SyncBounds();
+            }
+            event.Skip();
+        });
         workspace->Bind(wxEVT_MOVE, sync);
         workspace->Bind(wxEVT_SHOW, sync);
     }
@@ -321,30 +350,37 @@ void PetWebView::SyncBounds()
     auto* workspace = state->workspace.get();
     auto* mainWindow = state->mainWindow.get();
     auto* topLevel = dynamic_cast<wxTopLevelWindow*>(mainWindow);
-    const bool show = state->visible && !state->failed && workspace && mainWindow && workspace->IsShownOnScreen() &&
+    const bool show = IsPageEnabled() && !state->sizing && Clock::now() >= state->resumeAfter &&
+        workspace && mainWindow && workspace->IsShownOnScreen() &&
+        workspace->GetClientSize().x > 0 && workspace->GetClientSize().y > 0 &&
         mainWindow->IsShown() && (!topLevel || !topLevel->IsIconized());
     if (!show)
     {
-        const bool wasShown = IsShown();
-        if (wasShown) Hide();
+        if (!IsShown()) return;
+        state->hit = false;
+        ++state->probeSerial;
+        state->probePending = false;
+        Hide();
         if (state->controller) state->controller->put_IsVisible(FALSE);
-        if (wasShown) state->SendState();
+        state->SendState();
         return;
     }
     const wxPoint origin = workspace->ClientToScreen(wxPoint());
     const wxSize size = workspace->GetClientSize();
-    if (size.x <= 0 || size.y <= 0) return;
     RECT current{};
     GetWindowRect(static_cast<HWND>(GetHandle()), &current);
     if (current.left != origin.x || current.top != origin.y ||
         current.right - current.left != size.x || current.bottom - current.top != size.y)
     {
+        const bool movedOnly = current.right - current.left == size.x && current.bottom - current.top == size.y;
         SetWindowPos(static_cast<HWND>(GetHandle()), nullptr, origin.x, origin.y, size.x, size.y,
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        UpdateBounds();
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOCOPYBITS);
+        // WM_SIZE already updates the controller after a size change.
+        if (movedOnly && state->controller) state->controller->NotifyParentWindowPositionChanged();
     }
     if (!IsShown())
     {
+        workspace->Update();
         ShowWithoutActivating();
         state->SendState();
     }
@@ -355,6 +391,7 @@ void PetWebView::UpdateBounds()
 {
     if (!m_state->controller) return;
     const wxSize size = GetClientSize();
+    if (size.x <= 0 || size.y <= 0) return;
     const RECT bounds{0, 0, size.x, size.y};
     m_state->controller->put_Bounds(bounds);
     m_state->controller->NotifyParentWindowPositionChanged();
@@ -413,7 +450,7 @@ void PetWebView::StartBrowser()
     CoTaskMemFree(version);
     if (!runtimeAvailable)
     {
-        ShowFailure(wxS("未检测到 WebView2 Runtime，请使用“帮助 → 修复桌宠依赖”安装后重试。"),
+        ShowFailure(wxS("未检测到 WebView2 Runtime，请使用“帮助 → 修复桌宠”安装后重试。"),
             "webview2-runtime-missing", FAILED(runtimeStatus) ? runtimeStatus : HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
         return;
     }
@@ -780,6 +817,11 @@ void PetWebView::Reload()
 bool PetWebView::IsReady() const
 {
     return m_state->ready;
+}
+
+bool PetWebView::IsPageEnabled() const
+{
+    return m_state->visible && !m_state->failed;
 }
 
 void PetWebView::ProbePointer()

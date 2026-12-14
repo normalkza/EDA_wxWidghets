@@ -40,11 +40,7 @@ MainFrame::MainFrame()
     Theme::BindFg(this, UiColor::Text);
     SetMenuBar(CreateMainMenuBar());
 
-    auto* status = CreateStatusBar();
-    status->SetFont(uiFont);
-    Theme::BindBg(status, UiColor::Surface);
-    Theme::BindFg(status, UiColor::TextSecondary);
-    SetMinSize(FromDIP(wxSize(800, 600)));
+    Theme::FitWindow(this, wxSize(800, 560));
     auto* workspace = new ThemedSplitter(this, wxSP_LIVE_UPDATE);
     auto* sidebar = new ThemedSplitter(workspace, wxSP_LIVE_UPDATE);
     Theme::BindBg(workspace, UiColor::Border);
@@ -66,7 +62,7 @@ MainFrame::MainFrame()
     m_sidebar = sidebar;
     m_toolbox = toolbox;
     m_properties = properties;
-    m_sidebarWidth = FromDIP(320);
+    m_sidebarWidth = FromDIP(280);
     canvas->SetModifiedCallback([this] { UpdateDocumentTitle(); });
     canvas->SetDocumentChangedCallback([this] { m_simulation->InvalidateDocument(); });
     canvas->SetDocumentResetCallback([this] {
@@ -77,6 +73,20 @@ MainFrame::MainFrame()
     Bind(wxEVT_MENU, &MainFrame::OnNew, this, wxID_NEW);
     Bind(wxEVT_MENU, &MainFrame::OnOpen, this, wxID_OPEN);
     Bind(wxEVT_MENU, &MainFrame::OnImportKiCadPcb, this, ID_FILE_IMPORT_KICAD_PCB);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
+        wxFileDialog dialog(this, wxS("导出 PCB 初始布局"), wxEmptyString, wxS("circuit.kicad_pcb"),
+            wxS("KiCad PCB (*.kicad_pcb)|*.kicad_pcb"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (dialog.ShowModal() != wxID_OK) return;
+        const auto path = dialog.GetPath();
+        wxString error;
+        if (!KiCadNetlistExporter::ExportBoard(m_canvas->ExportDocument(), path, error))
+        {
+            wxMessageBox(error, wxS("无法导出 PCB"), wxOK | wxICON_WARNING, this);
+            return;
+        }
+        m_canvas->ShowNotice(wxS("已生成未布线 PCB，输入输出使用排针。"));
+        (new PcbFrame(this, path))->Show();
+    }, ID_FILE_EXPORT_KICAD_PCB);
     // 单独导出 KiCad 原理图：只生成 .kicad_sch，不自动生成网表。
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
         if (!m_canvas) return;
@@ -93,12 +103,12 @@ MainFrame::MainFrame()
             document, path.ToStdString(wxConvUTF8), std::string(), error, this))
         {
             const wxString message = wxString::FromUTF8(error);
-            SetStatusText(wxT("KiCad 原理图导出失败：") + message);
+            m_canvas->ShowNotice(wxT("KiCad 原理图导出失败：") + message);
             wxMessageBox(message, wxT("原理图导出失败"), wxOK | wxICON_ERROR, this);
             return;
         }
 
-        SetStatusText(wxT("KiCad 原理图已导出：") + path);
+        m_canvas->ShowNotice(wxT("KiCad 原理图已导出：") + path);
     }, ID_EXPORT_KICAD_SCHEMATIC);
 
 
@@ -154,7 +164,7 @@ MainFrame::MainFrame()
             error))
         {
             const wxString message = wxString::FromUTF8(error);
-            SetStatusText(wxT("KiCad 网表导出失败：") + message);
+            m_canvas->ShowNotice(wxT("KiCad 网表导出失败：") + message);
             wxMessageBox(
                 message,
                 wxT("网表导出失败"),
@@ -164,30 +174,55 @@ MainFrame::MainFrame()
             return;
         }
 
-        SetStatusText(wxT("KiCad 网表已导出：") + netlistPath);
+        m_canvas->ShowNotice(wxT("KiCad 网表已导出：") + netlistPath);
         }, ID_EXPORT_KICAD_NETLIST);
 
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { SaveDocument(); }, wxID_SAVE);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { SaveDocument(true); }, wxID_SAVEAS);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Close(); }, wxID_EXIT);
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::OnClose, this);
-    for (const int command : {wxID_UNDO, wxID_CUT, wxID_COPY, wxID_PASTE, wxID_DELETE})
+    for (const int command : {wxID_UNDO, wxID_REDO, wxID_CUT, wxID_COPY, wxID_PASTE, wxID_DELETE})
     {
         Bind(wxEVT_MENU, [canvas](wxCommandEvent& event) {
+            if (auto* field = dynamic_cast<wxTextCtrl*>(wxWindow::FindFocus());
+                field && !canvas->IsDescendant(field))
+            {
+                switch (event.GetId())
+                {
+                case wxID_COPY: field->Copy(); break;
+                case wxID_CUT: field->Cut(); break;
+                case wxID_PASTE: field->Paste(); break;
+                case wxID_UNDO: field->Undo(); break;
+                case wxID_REDO: field->Redo(); break;
+                case wxID_DELETE:
+                {
+                    long from, to;
+                    field->GetSelection(&from, &to);
+                    if (to > from) field->Remove(from, to);
+                    break;
+                }
+                }
+                return;
+            }
             canvas->HandleEditCommand(event.GetId());
             }, command);
     }
     Bind(wxEVT_UPDATE_UI, [canvas](wxUpdateUIEvent& event) {
-        event.Enable(canvas->CanUndo());
+        auto* field = dynamic_cast<wxTextCtrl*>(wxWindow::FindFocus());
+        event.Enable(field ? field->CanUndo() : canvas->CanUndo());
         }, wxID_UNDO);
+    Bind(wxEVT_UPDATE_UI, [canvas](wxUpdateUIEvent& event) {
+        auto* field = dynamic_cast<wxTextCtrl*>(wxWindow::FindFocus());
+        event.Enable(field ? field->CanRedo() : canvas->CanRedo());
+        }, wxID_REDO);
 
-    // 左栏加宽，状态区不再按全部内容高度挤压树状列表。
+    // 给元件库和属性区分别保留最小可用高度。
     workspace->SetMinimumPaneSize(FromDIP(220));
     workspace->SetSashGravity(0.0);
     sidebar->SetMinimumPaneSize(FromDIP(140));
-    sidebar->SetSashGravity(0.55);
+    sidebar->SetSashGravity(0.62);
     sidebar->SplitHorizontally(toolbox, properties);
-    workspace->SplitVertically(sidebar, editor, FromDIP(320));
+    workspace->SplitVertically(sidebar, editor, FromDIP(280));
     workspace->Bind(wxEVT_SPLITTER_DOUBLECLICKED, [](wxSplitterEvent& event) { event.Veto(); });
     sidebar->Bind(wxEVT_SPLITTER_DOUBLECLICKED, [](wxSplitterEvent& event) { event.Veto(); });
 
@@ -205,7 +240,13 @@ MainFrame::MainFrame()
     if (auto* toolbar = CreateMainToolBar(this, showTool)) SetToolBar(toolbar);
     toolbox->SetSelectionCallback(showTool);
 
+    Bind(wxEVT_MENU, [this, toolbox](wxCommandEvent&) {
+        if (!m_showToolbox) { m_showToolbox = true; UpdateSidebarVisibility(); }
+        toolbox->FocusSearch();
+    }, ID_TOOL_FIND);
     const std::vector<std::pair<int, wxString>> menuTools = {
+        {ID_TOOL_COUNTER, "COUNTER"}, {ID_TOOL_SPLITTER, "SPLITTER"}, {ID_TOOL_DEMUX, "DEMUX"},
+        {ID_TOOL_ADDER, "ADDER"}, {ID_TOOL_SUBTRACTOR, "SUBTRACTOR"}, {ID_TOOL_REGISTER, "REGISTER"},
         {ID_TOOL_SELECT, wxEmptyString}, {ID_TOOL_DELETE, "DELETE"},
         {ID_TOOL_INPUT, "INPUT"}, {ID_TOOL_OUTPUT, "OUTPUT"},
         {ID_TOOL_AND, "AND"}, {ID_TOOL_OR, "OR"}, {ID_TOOL_NOT, "NOT"},
@@ -311,11 +352,11 @@ MainFrame::MainFrame()
         }, ID_SIMULATE_TOGGLE_INPUT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowShortcuts(); }, wxID_HELP);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        if (m_petPlugin.get() && m_petPlugin->IsShown()) m_petPlugin->SetPageVisible(false);
+        if (m_petPlugin.get() && m_petPlugin->IsPageEnabled()) m_petPlugin->SetPageVisible(false);
         else ShowCompanion();
     }, ID_HELP_COMPANION);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) {
-        event.Check(m_petPlugin.get() && m_petPlugin->IsShown());
+        event.Check(m_petPlugin.get() && m_petPlugin->IsPageEnabled());
     }, ID_HELP_COMPANION);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) {
         wxMessageBox(wxT("数字电路编辑器\n电路设计与仿真"),
@@ -327,12 +368,11 @@ MainFrame::MainFrame()
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenVerilog(true); }, ID_VERILOG_FROM_CANVAS);
 
     auto* root = new wxBoxSizer(wxVERTICAL);
-    root->Add(workspace, 1, wxEXPAND | wxALL, FromDIP(12));
+    root->Add(workspace, 1, wxEXPAND | wxALL, FromDIP(6));
     SetSizer(root);
     Layout();
 
-    // 按实际可用高度初始化，让状态区占左栏约 45%。
-    sidebar->SetSashPosition(sidebar->GetClientSize().GetHeight() * 55 / 100);
+    sidebar->SetSashPosition(sidebar->GetClientSize().GetHeight() * 62 / 100);
     m_sidebarSash = sidebar->GetSashPosition();
     UpdateDocumentTitle();
 
@@ -371,7 +411,7 @@ MainFrame::MainFrame()
     canvas->SetWireSelectionCallback([properties](const WireConnection* connection) {
         properties->ShowConnection(connection);
         });
-    canvas->SetStatusCallback([this](const wxString& message) { SetStatusText(message); });
+    canvas->SetStatusCallback([this](const wxString& message) { m_canvas->ShowNotice(message); });
 
 
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { StartTutorial(); }, ID_START_TUTORIAL);
@@ -440,7 +480,7 @@ PetWebView* MainFrame::EnsurePetPlugin()
             else if (action == "reload-pet") m_petPlugin->Reload();
         });
         m_petPlugin->SetStatusCallback([this](const wxString& status) {
-            SetStatusText(status);
+            m_canvas->ShowNotice(status);
         });
         m_petPlugin->SetPetState(m_assistantPetState);
     }
@@ -456,7 +496,7 @@ void MainFrame::ShowShortcuts()
 {
     wxMessageBox(
         wxT("Ctrl+N  新建\nCtrl+O  打开\nCtrl+S  保存\nCtrl+Shift+S  另存为\n\n")
-        wxT("Ctrl+Z  撤销\nCtrl+X / C / V  剪切 / 复制 / 粘贴\n")
+        wxT("Ctrl+Z / Y  撤销 / 重做\nCtrl+F  搜索元件\nCtrl+X / C / V  剪切 / 复制 / 粘贴\n")
         wxT("Ctrl+D / Delete  删除\n\n")
         wxT("R  顺时针旋转 90°\nShift+R  逆时针旋转 90°\n")
         wxT("Esc  取消当前操作\nCtrl+Enter  完成文字编辑\n\n")
@@ -512,6 +552,7 @@ void MainFrame::OpenSimulationWindow()
         RestoreSimulationPanel();
         event.Skip();
         });
+    Theme::FitWindow(m_simulationFrame, wxSize(720, 430));
     m_simulationFrame->CentreOnParent();
     m_simulationFrame->Show();
 }
@@ -610,14 +651,14 @@ bool MainFrame::SaveDocument(bool saveAs)
     }
     if (!CircuitFile::Save(path, document, error))
     {
-        SetStatusText(wxT("保存失败：") + error);
+        m_canvas->ShowNotice(wxT("保存失败：") + error);
         wxMessageBox(error, wxT("无法保存电路"), wxOK | wxICON_ERROR, this);
         return false;
     }
     m_filePath = path;
     m_canvas->MarkSaved();
     UpdateDocumentTitle();
-    SetStatusText(wxT("已保存：") + path);
+    m_canvas->ShowNotice(wxT("已保存：") + path);
     return true;
 }
 
@@ -638,7 +679,7 @@ void MainFrame::OnNew(wxCommandEvent&)
     m_canvas->ClearDocument();
     m_simulation->InvalidateDocument();
     UpdateDocumentTitle();
-    SetStatusText(wxT("已新建电路"));
+    m_canvas->ShowNotice(wxT("已新建电路"));
 }
 
 void MainFrame::OnOpen(wxCommandEvent&)
@@ -659,21 +700,21 @@ void MainFrame::OnOpen(wxCommandEvent&)
     const wxString path = dialog.GetPath();
     if (!CircuitFile::Load(path, document, error))
     {
-        SetStatusText(wxT("打开失败：") + error);
+        m_canvas->ShowNotice(wxT("打开失败：") + error);
         wxMessageBox(error, wxT("无法打开电路"), wxOK | wxICON_ERROR, this);
         return;
     }
     if (m_tutorialManager) m_tutorialManager->CancelTutorial();
     if (!m_canvas->ImportDocument(document, error))
     {
-        SetStatusText(wxT("打开失败：") + error);
+        m_canvas->ShowNotice(wxT("打开失败：") + error);
         wxMessageBox(error, wxT("无法打开电路"), wxOK | wxICON_ERROR, this);
         return;
     }
     m_filePath = path;
     m_simulation->InvalidateDocument();
     UpdateDocumentTitle();
-    SetStatusText(wxT("已打开：") + path);
+    m_canvas->ShowNotice(wxT("已打开：") + path);
 }
 
 void MainFrame::OnImportKiCadPcb(wxCommandEvent&)
@@ -744,5 +785,5 @@ void MainFrame::LoadTimingExample()
     m_filePath.Clear();
     m_simulation->InvalidateDocument();
     UpdateDocumentTitle();
-    SetStatusText(wxT("已载入二分频示例"));
+    m_canvas->ShowNotice(wxT("已载入二分频示例"));
 }

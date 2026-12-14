@@ -13,6 +13,74 @@
 
 namespace
 {
+    class Splitter final : public Component
+    {
+    public:
+        Splitter() : Component("SPLITTER")
+        {
+            inputs.emplace_back("IN", PinType::Input);
+            outputs.emplace_back("Y0", PinType::Output);
+            outputs.emplace_back("Y1", PinType::Output);
+        }
+        void Evaluate() override { outputs[0].value = outputs[1].value = inputs[0].value; }
+    };
+
+    class Demux final : public Component
+    {
+    public:
+        Demux() : Component("DEMUX")
+        {
+            inputs.emplace_back("IN", PinType::Input);
+            inputs.emplace_back("S", PinType::Input);
+            outputs.emplace_back("Y0", PinType::Output);
+            outputs.emplace_back("Y1", PinType::Output);
+        }
+        void Evaluate() override
+        {
+            const bool select = inputs[1].value == LogicValue::High;
+            outputs[0].value = select ? LogicValue::Low : inputs[0].value;
+            outputs[1].value = select ? inputs[0].value : LogicValue::Low;
+        }
+    };
+
+    // A disconnected carry/borrow input reads zero, giving a half adder/subtractor.
+    template<bool Subtract>
+    class ArithmeticBit final : public Component
+    {
+    public:
+        ArithmeticBit() : Component(Subtract ? "SUBTRACTOR" : "ADDER")
+        {
+            inputs.emplace_back("A", PinType::Input);
+            inputs.emplace_back("B", PinType::Input);
+            inputs.emplace_back(Subtract ? "BIN" : "CIN", PinType::Input);
+            outputs.emplace_back(Subtract ? "DIFF" : "SUM", PinType::Output);
+            outputs.emplace_back(Subtract ? "BOUT" : "COUT", PinType::Output);
+        }
+        void Evaluate() override
+        {
+            const bool a = inputs[0].value == LogicValue::High;
+            const bool b = inputs[1].value == LogicValue::High;
+            const bool c = inputs[2].value == LogicValue::High;
+            const bool overflow = Subtract ? ((!a && b) || (a == b && c)) : ((a && b) || (a != b && c));
+            outputs[0].value = (a ^ b ^ c) ? LogicValue::High : LogicValue::Low;
+            outputs[1].value = overflow ? LogicValue::High : LogicValue::Low;
+        }
+    };
+
+    class RegisterBit final : public Component
+    {
+    public:
+        RegisterBit() : Component("REGISTER")
+        {
+            inputs.emplace_back("D", PinType::Input);
+            inputs.emplace_back("CLK", PinType::Input);
+            outputs.emplace_back("Q", PinType::Output);
+        }
+        // DigitalSimulator samples D and commits all registers simultaneously.
+        void Evaluate() override {}
+        bool HasCombinationalPath(std::size_t, std::size_t) const override { return false; }
+    };
+
     template<class T>
     std::unique_ptr<Component> FixedComponent(int)
     {
@@ -39,17 +107,17 @@ const std::vector<ComponentDefinition>& ComponentRegistry::All()
         {"NAND", "与非门", "逻辑门", "nand", 2, MultiInputGate::MinInputCount, MultiInputGate::MaxInputCount, 1, VariableComponent<NandGate>},
         {"NOR", "或非门", "逻辑门", "nor", 2, MultiInputGate::MinInputCount, MultiInputGate::MaxInputCount, 1, VariableComponent<NorGate>},
         {"XOR", "异或门", "逻辑门", "xor", 2, MultiInputGate::MinInputCount, MultiInputGate::MaxInputCount, 1, VariableComponent<XorGate>},
-        {"SPLITTER", "分线器", "线路", "splitter", 1, 1, 1, 1},
+        {"SPLITTER", "分线器", "线路", "splitter", 1, 1, 1, 2, FixedComponent<Splitter>},
         {"PROBE", "探针", "线路", "probe", 1, 1, 1, 0, FixedComponent<ProbeComponent>},
         {"CLOCK", "时钟", "线路", "clock", 0, 0, 0, 1, FixedComponent<ClockComponent>},
         {"CONSTANT", "常量", "存储", "constant", 0, 0, 0, 1, FixedComponent<ConstantComponent>},
         {"MUX", "数据选择器", "复用器", "mux", 3, 3, 3, 1, FixedComponent<MuxComponent>},
-        {"DEMUX", "解复用器", "复用器", "demux", 2, 2, 2, 2},
-        {"ADDER", "加法器", "运算器", "adder", 2, 2, 2, 1},
-        {"SUBTRACTOR", "减法器", "运算器", "subtractor", 2, 2, 2, 1},
+        {"DEMUX", "解复用器", "复用器", "demux", 2, 2, 2, 2, FixedComponent<Demux>},
+        {"ADDER", "加法器", "运算器", "adder", 3, 3, 3, 2, FixedComponent<ArithmeticBit<false>>},
+        {"SUBTRACTOR", "减法器", "运算器", "subtractor", 3, 3, 3, 2, FixedComponent<ArithmeticBit<true>>},
         {"COMPARATOR", "比较器", "运算器", "comparator", 2, 2, 2, 3, FixedComponent<ComparatorComponent>},
         {"DFF", "D 触发器", "存储", "dff", 2, 2, 4, 2, VariableComponent<DffComponent>},
-        {"REGISTER", "寄存器", "存储", "register", 2, 2, 2, 1},
+        {"REGISTER", "寄存器", "存储", "register", 2, 2, 2, 1, FixedComponent<RegisterBit>},
         {"COUNTER", "计数器", "存储", "counter", 9, 9, 9, 5, FixedComponent<CounterComponent>}
     };
     return definitions;
@@ -78,5 +146,5 @@ std::unique_ptr<Component> ComponentRegistry::Create(std::string_view type, int 
 
 bool ComponentRegistry::SupportsInitialLevel(std::string_view type)
 {
-    return type == "INPUT" || type == "BUTTON" || type == "CONSTANT" || type == "CLOCK" || type == "DFF";
+    return type == "INPUT" || type == "BUTTON" || type == "CONSTANT" || type == "CLOCK" || IsDataStorage(type);
 }

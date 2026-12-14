@@ -271,6 +271,40 @@ static void RepaintRegion(Canvas& canvas, wxBitmap& bitmap, wxRect dirty)
 
 static void TestCanvas(Canvas& canvas)
 {
+    for (const std::string type : {"SPLITTER", "DEMUX", "ADDER", "SUBTRACTOR", "REGISTER", "COUNTER"})
+    {
+        auto block = ComponentRegistry::Create(type);
+        struct ResetBlock
+        {
+            Canvas& canvas;
+            ~ResetBlock() { canvas.m_components.clear(); }
+        } reset{canvas};
+        for (const int angle : {0, 90, 180, 270})
+        {
+            canvas.m_components = {{block.get(), 200, 200, 1, angle}};
+            wxBitmap bitmap(600, 600);
+            wxMemoryDC dc(bitmap);
+            dc.SetBackground(*wxWHITE_BRUSH);
+            dc.Clear();
+            canvas.DrawPlacedComponent(dc, canvas.m_components[0]);
+            for (auto direction : {PinType::Input, PinType::Output})
+            {
+                const auto count = direction == PinType::Input ? block->inputs.size() : block->outputs.size();
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    const auto point = canvas.GetPinPosition({block.get(), direction, i});
+                    const auto hit = canvas.HitTestPin(point);
+                    Check(hit && hit->type == direction && hit->index == i, type + " pin hit test");
+                    if (type != "COUNTER")
+                        Check(point.x % 20 == 0 && point.y % 20 == 0, type + " rotated pin aligns with grid");
+                    wxColour pixel;
+                    Check(dc.GetPixel(point, &pixel) && (direction == PinType::Input ?
+                        pixel.Blue() > pixel.Red() + 40 : pixel.Red() > pixel.Blue() + 40),
+                        type + " visible colored pin matches hit position");
+                }
+            }
+        }
+    }
     for (const auto& type : { "AND", "OR", "NOT", "NAND", "NOR", "XOR" })
     {
         for (int count : { 2, 5, 16 })

@@ -18,6 +18,7 @@ public:
     void Reload();
     void RepairDependencies();
     bool IsReady() const;
+    bool IsPageEnabled() const;
     void SyncBounds();
     void ReadDiagnostics(std::function<void(const wxString&)> callback);
 

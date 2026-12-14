@@ -36,7 +36,7 @@ inline void TestRegistryToolbox()
     require(activeItem.IsOk() && toolbox->GetSelectedType() == "AND", "implemented component selectable");
 
     bool hasPlaceholder = false;
-    bool hasRemovedCategory = false;
+    bool hasArithmeticCategory = false;
     wxTreeItemId wireCategory, storageCategory, orItem, constantItem, counterItem, wireItem, clockItem;
     std::function<void(wxTreeItemId, int)> inspect = [&](wxTreeItemId parent, int depth) {
         wxTreeItemIdValue cookie;
@@ -46,7 +46,7 @@ inline void TestRegistryToolbox()
             if (label.EndsWith(wxT("（待实现）"))) hasPlaceholder = true;
             if (depth == 0)
             {
-                if (label == wxT("复用器") || label == wxT("运算器")) hasRemovedCategory = true;
+                if (label == wxT("复用器") || label == wxT("运算器")) hasArithmeticCategory = true;
                 if (label == wxT("线路")) wireCategory = item;
                 if (label == wxT("存储")) storageCategory = item;
             }
@@ -60,16 +60,13 @@ inline void TestRegistryToolbox()
     };
     inspect(tree->GetRootItem(), 0);
     require(!hasPlaceholder, "no placeholder entries are shown in the toolbox tree");
-    require(!hasRemovedCategory, "mux and arithmetic categories are removed");
+    require(hasArithmeticCategory, "mux and arithmetic categories are visible");
     require(wireCategory.IsOk() && storageCategory.IsOk(), "wire and storage categories exist");
     wxTreeItemIdValue wireCookie;
     const auto firstWireChild = tree->GetFirstChild(wireCategory, wireCookie);
     require(firstWireChild.IsOk() && tree->GetItemText(firstWireChild) == wxT("导线"),
         "wire category contains the wire tool");
-    const auto secondWireChild = tree->GetNextChild(wireCategory, wireCookie);
-    require(secondWireChild.IsOk() && tree->GetItemText(secondWireChild) == wxT("时钟"),
-        "wire category also contains the clock tool");
-    require(!tree->GetNextChild(wireCategory, wireCookie).IsOk(), "wire category has no other tools");
+    require(tree->GetChildrenCount(wireCategory, false) == 4, "wire, splitter, probe and clock are all listed");
     require(wireItem.IsOk() && clockItem.IsOk(), "wire and clock entries exist");
     require(constantItem.IsOk(), "constant is listed in the storage category");
     require(counterItem.IsOk(), "counter is listed in the storage category");
@@ -78,13 +75,12 @@ inline void TestRegistryToolbox()
     {
         const auto type = wxString::FromUTF8(definition.type.data(), definition.type.size());
         require(toolbox->IsToolAvailable(type) == definition.IsAvailable(), "UI availability agrees with factory");
-        if (!definition.IsAvailable())
-        {
-            toolbox->SelectTool(type);
-            require(toolbox->GetSelectedType() == "AND" && tree->GetSelection() == activeItem,
-                "programmatic selection of unavailable component preserves active tool");
-        }
+        toolbox->SelectTool(type);
+        const auto item = tree->GetSelection();
+        require(item.IsOk() && tree->GetItemText(item) == wxString::FromUTF8(definition.displayName.data(),
+            definition.displayName.size()), "each registered tool can be selected from the tree");
     }
+    toolbox->SelectTool("AND");
     toolbox->SelectTool("UNKNOWN");
     require(toolbox->GetSelectedType() == "AND", "unknown tool cannot become active");
     require(orItem.IsOk(), "registered OR entry exists");
@@ -100,4 +96,16 @@ inline void TestRegistryToolbox()
     tree->SelectItem(counterItem);
     require(toolbox->GetSelectedType() == "COUNTER" && g_selectedType == "COUNTER" && callbacks == 4,
         "counter selection in storage category activates the counter tool");
+    wxTextCtrl* filter = nullptr;
+    for (auto* child : toolbox->GetChildren())
+        if (auto* text = dynamic_cast<wxTextCtrl*>(child)) filter = text;
+    require(filter != nullptr, "tool search exists");
+    filter->SetValue("adder");
+    toolbox->SelectTool("ADDER");
+    require(tree->GetItemText(tree->GetSelection()) == wxS("加法器"), "case-insensitive type search");
+    filter->SetValue(wxS("寄存器"));
+    toolbox->SelectTool("REGISTER");
+    require(tree->GetItemText(tree->GetSelection()) == wxS("寄存器"), "display name search");
+    filter->Clear();
+    require(callbacks == 4 && toolbox->GetSelectedType() == "REGISTER", "filtering preserves active tool");
 }

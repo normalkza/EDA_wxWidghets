@@ -638,6 +638,9 @@ static void TestUndoShortcuts(Canvas& canvas)
     SameDocument(canvas.ExportDocument(), document, "Ctrl+Z restores deleted gate, pin count, values, wires and text");
     Check(!canvas.IsModified() && !canvas.CanUndo(), "undoing the only edit restores clean state and exhausts history");
     Check(!canvas.HandleEditCommand(wxID_UNDO), "undo on an empty history reports no change");
+    Key(canvas, 'Y', true);
+    SameDocument(canvas.ExportDocument(), deleted, "Ctrl+Y restores deleted state");
+    Check(canvas.Undo() && canvas.CanRedo() && !canvas.IsModified(), "undo after redo restores clean baseline");
 
     canvas.SelectWire(0);
     Key(canvas, 'D', true);
@@ -691,6 +694,26 @@ static void TestUndoShortcuts(Canvas& canvas)
 
 static void TestUndoTransformsAndClipboard(Canvas& canvas)
 {
+    CircuitDocument timed;
+    timed.formatVersion = 3;
+    timed.components = {{1,"DFF",60,40,2,true}, {2,"COUNTER",220,60,9}, {3,"INPUT",20,260,0}};
+    timed.components[0].fallingEdge = true;
+    timed.components[1].counterMax = 9;
+    timed.components[1].counterInitial = 5;
+    timed.components[2].waveform = {{20,true},{30,false}};
+    ImportUndoDocument(canvas, timed);
+    for (int index = 0; index < 3; ++index)
+    {
+        canvas.m_selectedIndex = index;
+        Check(canvas.CopySelection() && canvas.PasteSelection(), "copy configured component");
+        const auto pasted = canvas.ExportDocument().components.back();
+        const auto& before = timed.components[index];
+        Check(pasted.type == before.type && pasted.high == before.high &&
+            pasted.fallingEdge == before.fallingEdge && pasted.waveform == before.waveform &&
+            pasted.counterMax == before.counterMax && pasted.counterInitial == before.counterInitial,
+            "clipboard preserves configuration independently of live output");
+        Check(canvas.Undo(), "undo configured component paste");
+    }
     const auto document = UndoDocument();
     ImportUndoDocument(canvas, document);
     canvas.m_selectedIndex = 2;

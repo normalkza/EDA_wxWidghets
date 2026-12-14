@@ -24,6 +24,13 @@ wxString FindBroker()
 }
 wxString FindPython(bool& launcher)
 {
+    // Prefer the isolated runtime in a portable release. Developer builds
+    // can continue to use the system Python installation.
+    wxFileName local(wxStandardPaths::Get().GetExecutablePath());
+    local.AppendDir("tools");
+    local.AppendDir("python");
+    local.SetFullName("python.exe");
+    if (local.FileExists()) { launcher = false; return local.GetFullPath(); }
     wchar_t filename[32768];
     for (const auto* candidate : {L"py.exe", L"python.exe"})
     {

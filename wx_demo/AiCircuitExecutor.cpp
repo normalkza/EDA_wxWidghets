@@ -67,6 +67,8 @@ wxRect ComponentBounds(const CircuitComponentData& component)
     else if (type == "NOT") { width = height = 40; right = 60; }
     else if (type == "COMPARATOR") width = right = 100;
     else if (type == "COUNTER") { width = right = 120; height = 200; }
+    else if (type == "SPLITTER" || type == "DEMUX" || type == "ADDER" ||
+        type == "SUBTRACTOR" || type == "REGISTER") { width = right = height = 120; }
     else if (type == "DFF" && (component.inputCount == 2 || component.inputCount == 4))
     { width = 100; right = 110; height = component.inputCount == 4 ? 120 : 80; }
     else if (type == "AND" || type == "OR" || type == "NAND" || type == "NOR" || type == "XOR")
@@ -232,7 +234,7 @@ bool AiCircuitExecutor::ArrangeDocument(const CircuitDocument& original, Circuit
     for (const auto& wire : staged.wires)
     {
         const auto from = indices.at(wire.sourceId), to = indices.at(wire.targetId);
-        if (staged.components[to].type == "DFF") continue;
+        if (ComponentRegistry::HasClockEdge(staged.components[to].type)) continue;
         outgoing[from].push_back(to); ++incoming[to];
     }
     std::queue<std::size_t> ready;

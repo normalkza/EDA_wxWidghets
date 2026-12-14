@@ -2,6 +2,14 @@
 
 #include "Connectivity.h"
 #include "CircuitValidation.h"
+#include "KiCadPcbImporter.h"
+#include "KiCadSExpr.h"
+#include <wx/config.h>
+#include <wx/utils.h>
+#include "ComponentRegistry.h"
+#include <cmath>
+#include <locale>
+#include <wx/log.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -340,4 +348,267 @@ bool KiCadNetlistExporter::ExportFullAdder(
         return false;
     }
     return WriteDocumentAsKiCadNetlist(document, filename, error);
+}
+
+namespace
+{
+// Pin numbers are one-based. Unused logic inputs are tied to ground and
+// unused outputs stay open. HC02 has its outputs on different pins to HC00.
+struct BoardPart
+{
+    std::string ref, value;
+    std::vector<int> pads;
+    int used = 0;
+};
+
+// Use the installed KiCad library's silkscreen, courtyard and fabrication
+// outlines when present. Electrical pad numbering always comes from the
+// verified HC pin tables above, never from an arbitrary library expression.
+std::string FootprintDrawing(const std::string& id)
+{
+    const auto colon = id.find(':');
+    const auto relative = wxString::FromUTF8(id.substr(0, colon) + ".pretty/" + id.substr(colon + 1) + ".kicad_mod");
+    wxArrayString roots;
+    wxString path;
+    if (auto* config = wxConfigBase::Get(false); config && config->Read("KiCad/PcbnewPath", &path))
+        roots.Add(wxFileName(path).GetPath() + "/../share/kicad/footprints");
+    wxString programs;
+    wxGetEnv("ProgramFiles", &programs);
+    for (const int version : {10, 9, 8})
+    {
+        if (wxGetEnv(wxString::Format("KICAD%d_FOOTPRINT_DIR", version), &path)) roots.Add(path);
+        if (!programs.empty()) roots.Add(programs + wxString::Format("/KiCad/%d.0/share/kicad/footprints", version));
+    }
+    roots.Add("D:/KiCad/share/kicad/footprints");
+    for (const auto& root : roots)
+    {
+        const auto filename = root + "/" + relative;
+        if (!wxFileExists(filename)) continue;
+        wxLogNull quiet;
+        wxFile file(filename);
+        if (!file.IsOpened() || file.Length() <= 0 || file.Length() > 1024 * 1024) continue;
+        std::string bytes(static_cast<std::size_t>(file.Length()), '\0'), error;
+        KiCadSExpr footprint;
+        if (file.Read(bytes.data(), bytes.size()) != static_cast<ssize_t>(bytes.size()) ||
+            !KiCadSExprParser::Parse(bytes, footprint, error) || footprint.Head() != "footprint") continue;
+        std::string drawing;
+        for (std::size_t i = 0; i < footprint.children.size(); ++i)
+        {
+            const auto& item = footprint.children[i];
+            const auto kind = item.Head();
+            if (kind != "fp_line" && kind != "fp_rect" && kind != "fp_arc" &&
+                kind != "fp_circle" && kind != "fp_poly") continue;
+            const auto* layer = item.Find("layer");
+            if (!layer || layer->children.size() != 2) continue;
+            const auto& name = layer->children[1].value;
+            if (name != "F.SilkS" && name != "F.CrtYd" && name != "F.Fab") continue;
+            const auto next = i + 1 < footprint.children.size() ?
+                footprint.children[i + 1].offset : bytes.rfind(')');
+            const auto end = bytes.rfind(')', next - 1);
+            if (end == std::string::npos || end <= item.offset) return {};
+            drawing.append(bytes, item.offset, end - item.offset + 1);
+            drawing += '\n';
+        }
+        if (!drawing.empty()) return drawing;
+    }
+    return {};
+}
+
+struct BoardLayout
+{
+    static constexpr int Ground = 1, Supply = 2;
+    std::vector<std::string> nets{"", "GND", "VCC"};
+    std::vector<BoardPart> parts{{"J1", "VCC_GND", {Supply, Ground}}};
+    std::map<std::string, std::size_t> packages;
+    int chips = 0, ports = 1;
+
+    int Net()
+    {
+        const int id = static_cast<int>(nets.size());
+        nets.push_back("N" + std::to_string(id));
+        return id;
+    }
+
+    int Gate(const std::string& code, int a, int b = 0, int out = 0)
+    {
+        static constexpr int normal[][3] = {{1,2,3},{4,5,6},{9,10,8},{12,13,11}};
+        static constexpr int nor[][3] = {{2,3,1},{5,6,4},{8,9,10},{11,12,13}};
+        static constexpr int inv[][3] = {{1,0,2},{3,0,4},{5,0,6},{9,0,8},{11,0,10},{13,0,12}};
+        const auto pins = code == "04" ? inv : code == "02" ? nor : normal;
+        const int capacity = code == "04" ? 6 : 4;
+        auto& index = packages[code];
+        if (!index || parts[index].used == capacity)
+        {
+            index = parts.size();
+            parts.push_back({"U" + std::to_string(++chips), "74HC" + code, std::vector<int>(14)});
+            auto& pads = parts.back().pads;
+            pads[6] = Ground;
+            pads[13] = Supply;
+            for (int i = 0; i < capacity; ++i)
+            {
+                pads[pins[i][0] - 1] = Ground;
+                if (pins[i][1]) pads[pins[i][1] - 1] = Ground;
+            }
+        }
+        auto& chip = parts[index];
+        const auto p = pins[chip.used++];
+        chip.pads[p[0] - 1] = a;
+        if (p[1]) chip.pads[p[1] - 1] = b;
+        if (!out) out = Net();
+        chip.pads[p[2] - 1] = out;
+        return out;
+    }
+
+    bool Populate(const CircuitDocument& document, wxString& error)
+    {
+        std::map<std::pair<int, int>, int> outputs, inputs;
+        for (const auto& c : document.components)
+        {
+            if (ComponentRegistry::HasClockEdge(c.type))
+            {
+                error = wxString::Format(wxS("元件 #%d（%s）没有可用的时序芯片映射。请导出组合电路。"),
+                    c.id, wxString::FromUTF8(c.type));
+                return false;
+            }
+            const auto* definition = ComponentRegistry::Find(c.type);
+            for (int i = 0; i < definition->outputCount; ++i)
+                outputs[{c.id, i}] = c.type == "CONSTANT" ? (c.high ? Supply : Ground) : Net();
+        }
+        for (const auto& wire : document.wires)
+            inputs[{wire.targetId, wire.targetPin}] = outputs.at({wire.sourceId, wire.sourcePin});
+        for (const auto& c : document.components)
+        {
+            const auto& type = c.type;
+            const auto input = [&](int pin) {
+                const auto it = inputs.find({c.id, pin});
+                return it == inputs.end() ? Ground : it->second;
+            };
+            const auto output = [&](int pin) { return outputs.at({c.id, pin}); };
+            const int a = input(0), b = input(1), d = input(2);
+            if (type == "CONSTANT") continue;
+            if (type == "INPUT" || type == "BUTTON" || type == "CLOCK" ||
+                type == "OUTPUT" || type == "LED" || type == "PROBE")
+            {
+                parts.push_back({"J" + std::to_string(++ports), type + "_" + std::to_string(c.id),
+                    {c.inputCount ? a : output(0)}});
+            }
+            else if (type == "NOT") Gate("04", a, 0, output(0));
+            else if (type == "AND" || type == "NAND" || type == "OR" || type == "NOR" || type == "XOR")
+            {
+                const char* code = type == "AND" || type == "NAND" ? "08" : type == "XOR" ? "86" : "32";
+                int partial = a;
+                for (int i = 1; i < c.inputCount - 1; ++i)
+                    partial = Gate(code, partial, input(i));
+                Gate(type == "NAND" ? "00" : type == "NOR" ? "02" : code,
+                    partial, input(c.inputCount - 1), output(0));
+            }
+            else if (type == "SPLITTER")
+            {
+                for (int i = 0; i < 2; ++i) Gate("08", a, Supply, output(i));
+            }
+            else if (type == "DEMUX")
+            {
+                Gate("08", a, Gate("04", b), output(0));
+                Gate("08", a, b, output(1));
+            }
+            else if (type == "MUX")
+            {
+                const int zero = Gate("08", a, Gate("04", d));
+                Gate("32", zero, Gate("08", b, d), output(0));
+            }
+            else if (type == "COMPARATOR")
+            {
+                Gate("08", a, Gate("04", b), output(0));
+                Gate("04", Gate("86", a, b), 0, output(1));
+                Gate("08", Gate("04", a), b, output(2));
+            }
+            else if (type == "ADDER" || type == "SUBTRACTOR")
+            {
+                const int ab = Gate("86", a, b);
+                Gate("86", ab, d, output(0));
+                const bool sub = type == "SUBTRACTOR";
+                const int first = Gate("08", sub ? Gate("04", a) : a, b);
+                const int second = Gate("08", sub ? Gate("04", ab) : ab, d);
+                Gate("32", first, second, output(1));
+            }
+            else { error = wxS("缺少芯片映射：") + wxString::FromUTF8(type); return false; }
+        }
+        if (parts.size() == 1) { error = wxS("画布中没有可导出的器件。"); return false; }
+        return true;
+    }
+
+    std::string Serialize() const
+    {
+        std::ostringstream board;
+        board.imbue(std::locale::classic());
+        board << R"pcb((kicad_pcb (version 20240108) (generator "wx_demo")
+  (general (thickness 1.6))
+  (paper "A4")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal)
+    (36 "B.SilkS" user "b.silkscreen") (37 "F.SilkS" user "f.silkscreen")
+    (38 "B.Mask" user) (39 "F.Mask" user) (44 "Edge.Cuts" user)
+    (47 "F.CrtYd" user "F.Courtyard") (49 "F.Fab" user))
+  (setup (pad_to_mask_clearance 0))
+)pcb";
+        for (std::size_t i = 0; i < nets.size(); ++i)
+            board << "  (net " << i << " \"" << nets[i] << "\")\n";
+        const int cols = static_cast<int>(std::ceil(std::sqrt(parts.size() * 1.35)));
+        const int rows = (static_cast<int>(parts.size()) + cols - 1) / cols;
+        std::map<std::string, std::string> drawings;
+        for (std::size_t i = 0; i < parts.size(); ++i)
+        {
+            const auto& part = parts[i];
+            const bool chip = part.pads.size() == 14;
+            const auto lib = chip ? "Package_DIP:DIP-14_W7.62mm" : part.pads.size() == 1 ?
+                "Connector_PinHeader_2.54mm:PinHeader_1x01_P2.54mm_Vertical" :
+                "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical";
+            board << "  (footprint \"" << lib << "\" (layer \"F.Cu\") (at "
+                << 30 + i % cols * 20 + (chip ? 6 : 10) << " " << 30 + i / cols * 26 + (chip ? 5 : 11) << ")\n";
+            const auto label = [&](const char* key, const std::string& value, double y) {
+                board << "    (property \"" << key << "\" \"" << value << "\" (at " << (chip ? 3.81 : 0)
+                    << " " << y << ") (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n";
+            };
+            label("Reference", part.ref, -2.5);
+            label("Value", part.value, chip ? 17.75 : part.pads.size() == 1 ? 2.5 : 5.1);
+            if (!drawings.contains(lib)) drawings.emplace(lib, FootprintDrawing(lib));
+            if (!drawings.at(lib).empty()) board << drawings.at(lib);
+            else if (chip)
+                board << "    (fp_rect (start 1.25 -1.15) (end 6.37 16.39) (stroke (width 0.2) (type solid)) (fill none) (layer \"F.SilkS\"))\n";
+            board << "    (attr through_hole)\n";
+            for (std::size_t k = 0; k < part.pads.size(); ++k)
+            {
+                const int net = part.pads[k];
+                board << "    (pad \"" << k + 1 << "\" thru_hole " << (k ? "circle" : chip ? "roundrect" : "rect") << " (at "
+                    << (k < 7 ? 0 : 7.62) << " " << (k < 7 ? k : 13 - k) * 2.54
+                    << (chip ? ") (size 1.6 1.6) (drill 0.8)" : ") (size 1.7 1.7) (drill 1)")
+                    << " (layers \"*.Cu\" \"*.Mask\")";
+                if (chip && !k) board << " (roundrect_rratio 0.15625)";
+                if (net) board << " (net " << net << " \"" << nets[net] << "\")";
+                board << ")\n";
+            }
+            board << "  )\n";
+        }
+        board << "  (gr_rect (start 30 30) (end " << 30 + cols * 20 << " " << 30 + rows * 26
+            << ") (stroke (width 0.1) (type solid)) (fill none) (layer \"Edge.Cuts\"))\n)\n";
+        return board.str();
+    }
+};
+}
+
+bool KiCadNetlistExporter::ExportBoard(const CircuitDocument& document, const wxString& path, wxString& error)
+{
+    error.clear();
+    BoardLayout layout;
+    if (!CircuitValidation::Validate(document, error) || !layout.Populate(document, error)) return false;
+    const auto source = layout.Serialize();
+    PcbDocument check;
+    if (!KiCadPcbImporter::Parse(source, check, error)) return false;
+    wxLogNull quiet;
+    wxTempFile file;
+    if (!file.Open(path) || !file.Write(source.data(), source.size()) || !file.Commit())
+    {
+        error = wxS("PCB 保存失败，请检查路径和写入权限。");
+        return false;
+    }
+    return true;
 }

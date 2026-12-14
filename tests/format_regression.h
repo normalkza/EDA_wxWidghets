@@ -284,7 +284,11 @@ inline void Run()
     Require(CircuitFile::Load(file.path, restoredDual, error), "load four-input dual-output DFF");
     Equal(restoredDual, dualOutput);
     dualOutput.components[0].fallingEdge = true;
-    Require(!CircuitFile::Validate(dualOutput, error), "new DFF rejects falling-edge configuration");
+    dualOutput.components.push_back({40, "REGISTER", 520, 120, 2, true});
+    dualOutput.components.back().fallingEdge = true;
+    Require(CircuitFile::Save(file.path, dualOutput, error) && CircuitFile::Load(file.path, restoredDual, error) &&
+        restoredDual.components.front().fallingEdge && restoredDual.components.back().fallingEdge &&
+        restoredDual.components.back().high, "DFF and register preserve clock edge and initial state");
     auto invalidAsyncFeedback = timing;
     invalidAsyncFeedback.wires.back() = {3, 0, 2, 2};
     invalidAsyncFeedback.wires.erase(invalidAsyncFeedback.wires.begin() + 4);

@@ -56,6 +56,7 @@ void Canvas::RecordUndo()
 void Canvas::RecordUndo(CircuitDocument document)
 {
     if (m_loadingDocument) return;
+    m_redoHistory.clear();
     // 连续产生同一个编辑前状态时，不占用额外的撤销步数。
     if (!m_undoHistory.empty() && SameDocument(m_undoHistory.back(), document)) return;
     if (m_undoHistory.size() == m_undoLimit) m_undoHistory.erase(m_undoHistory.begin());
@@ -84,15 +85,45 @@ bool Canvas::Undo()
     FinishTextEditing();
     if (m_undoHistory.empty()) return false;
     wxString error;
+    auto current = ExportDocument();
     // ReplaceDocument 先完整构建新模型；失败时当前画布和历史均保留。
     if (!ReplaceDocument(m_undoHistory.back(), error, false))
     {
         ReportStatus(error);
         return false;
     }
+    m_redoHistory.push_back(std::move(current));
     m_undoHistory.pop_back();
     RefreshModifiedState();
     ReportStatus(wxT("已撤销上一步操作"));
+    SetFocusIgnoringChildren();
+    return true;
+}
+
+bool Canvas::CanRedo() const
+{
+    if (IsEditingText())
+        return static_cast<wxTextCtrl*>(wxWindow::FindFocus())->CanRedo();
+    return !m_redoHistory.empty();
+}
+
+bool Canvas::Redo()
+{
+    if (m_redoHistory.empty()) return false;
+    CancelMouseInteraction(true);
+    FinishTextEditing();
+    if (m_redoHistory.empty()) return false;
+    auto current = ExportDocument();
+    wxString error;
+    if (!ReplaceDocument(m_redoHistory.back(), error, false))
+    {
+        ReportStatus(error);
+        return false;
+    }
+    m_undoHistory.push_back(std::move(current));
+    m_redoHistory.pop_back();
+    RefreshModifiedState();
+    ReportStatus(wxS("已重做"));
     SetFocusIgnoringChildren();
     return true;
 }
@@ -280,6 +311,7 @@ void Canvas::ClearDocument()
     m_formatVersion = CircuitFile::CurrentVersion;
     m_simulationConfig = SimulationConfig{};
     m_undoHistory.clear();
+    m_redoHistory.clear();
     if (m_documentChangedCallback) m_documentChangedCallback();
     MarkSaved();
     Refresh(false);
@@ -382,7 +414,7 @@ bool Canvas::ReplaceDocument(const CircuitDocument& document, wxString& error, b
         if (circuit.ReplaceConnections(nodes, connections) != ConnectionResult::Added)
             throw std::runtime_error("Invalid wire connection");
         const bool hasState = std::any_of(document.components.begin(), document.components.end(),
-            [](const auto& data) { return data.type == "DFF" || data.type == "COUNTER"; });
+            [](const auto& data) { return ComponentRegistry::HasClockEdge(data.type); });
         if (!hasState && !circuit.Evaluate(nodes)) throw std::runtime_error("Invalid circuit");
 
         // 只读几何预检使用已构建的新模型，期间不创建窗口、派发事件或通知属性面板。
@@ -458,6 +490,7 @@ bool Canvas::ReplaceDocument(const CircuitDocument& document, wxString& error, b
     if (resetHistory)
     {
         m_undoHistory.clear();
+        m_redoHistory.clear();
         MarkSaved();
     }
     error.clear();

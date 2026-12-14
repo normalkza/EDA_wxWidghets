@@ -167,6 +167,17 @@ inline void PersistAndValidate()
 
 inline void Run()
 {
+    auto doc = Base(2, 0);
+    doc.components.push_back({3, "REGISTER", 300, 0, 2});
+    doc.components.back().fallingEdge = true;
+    doc.components.push_back({4, "CONSTANT", 0, 180, 0, true});
+    doc.wires.push_back({1, 0, 3, 1});
+    doc.wires.push_back({4, 0, 3, 0});
+    DigitalSimulator sim;
+    wxString error;
+    Require(sim.Compile(doc, 1, error) && sim.AdvanceTo(10, error) &&
+        sim.GetValue(3, PinType::Output, 0) == LogicValue::Low && sim.AdvanceTo(60, error) &&
+        sim.GetValue(3, PinType::Output, 0) == LogicValue::High, "register samples only the selected falling edge");
     CountAndWrap();
     LoadAndClear();
     CountDown();

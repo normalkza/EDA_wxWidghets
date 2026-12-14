@@ -24,13 +24,19 @@ foreach ($sourceFile in Get-ChildItem -LiteralPath $sourceRoot -Recurse -File) {
 # executables in normal TEMP and move them atomically, preserving timestamps.
 if ($changedExecutables.Count -gt 0) {
     if (!('WxDemoVerilogFileMove' -as [type])) {
-        Add-Type -TypeDefinition @'
+        # The C# helper has no native library dependencies. MSBuild can pass
+        # unresolved SDK directories through LIB, causing csc to fail on CS1668.
+        $savedLib = $env:LIB
+        try {
+            $env:LIB = $null
+            Add-Type -TypeDefinition @'
 using System.Runtime.InteropServices;
 public static class WxDemoVerilogFileMove {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     public static extern bool MoveFileEx(string source, string target, uint flags);
 }
 '@
+        } finally { $env:LIB = $savedLib }
     }
     $stage = Join-Path ([IO.Path]::GetTempPath()) ('wx-verilog-copy-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage | Out-Null

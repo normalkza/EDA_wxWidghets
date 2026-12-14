@@ -52,7 +52,8 @@ void AppendRoutes(PcbDocument& board, const std::vector<PcbRouteProposal>& route
 PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     : wxFrame(parent, wxID_ANY, wxT("KiCad PCB 工作区"), wxDefaultPosition, wxSize(1300, 860)), m_timer(this)
 {
-    SetMinSize(FromDIP(wxSize(850, 600)));
+    Theme::FitWindow(this, wxSize(760, 540));
+    Theme::BindFg(this, UiColor::Text);
     Theme::BindBg(this, UiColor::WindowBg);
     SetFont(wxFontInfo(9).FaceName(wxT("Microsoft YaHei UI")));
     CreateStatusBar(2);
@@ -63,19 +64,24 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
     auto* tools = new wxWrapSizer(wxHORIZONTAL, wxREMOVE_LEADING_SPACES);
     auto button = [&](const wxString& label, auto action) {
         auto* control = new wxButton(this, wxID_ANY, label, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+        Theme::BindBg(control, UiColor::Surface);
+        Theme::BindFg(control, UiColor::Text);
         control->Bind(wxEVT_BUTTON, [action](wxCommandEvent&) { action(); });
         tools->Add(control, 0, wxRIGHT | wxBOTTOM, FromDIP(5));
         return control;
     };
     m_importButton = button(wxT("导入 PCB…"), [this] { ChooseBoard(); });
-    m_reloadButton = button(wxT("刷新源文件"), [this] { if (m_document) LoadBoard(m_document->sourcePath); });
+    m_reloadButton = button(wxT("刷新"), [this] { if (m_document) LoadBoard(m_document->sourcePath); });
     m_openButton = button(wxT("在 KiCad 中打开"), [this] { OpenInKiCad(); });
     m_copyButton = button(wxT("另存快照…"), [this] { SaveCopy(); });
     m_copyButton->SetToolTip(wxT("保存当前已导入板图的副本。"));
-    m_routeButton = button(wxT("为所选网络自动布线"), [this] { PreviewRoute(); });
-    m_routeAllButton = button(wxT("自动布线所有网络"), [this] { PreviewAllRoutes(); });
-    m_saveRouteButton = button(wxT("另存布线板图…"), [this] { SaveRoutedCopy(); });
-    m_clearRouteButton = button(wxT("清除布线预览"), [this] { ClearRoutePreview(); });
+    m_routeButton = button(wxT("所选网络布线"), [this] { PreviewRoute(); });
+    m_routeAllButton = button(wxT("全部布线"), [this] { PreviewAllRoutes(); });
+    m_saveRouteButton = button(wxT("另存布线…"), [this] { SaveRoutedCopy(); });
+    m_clearRouteButton = button(wxT("清除预览"), [this] { ClearRoutePreview(); });
+    m_routeButton->SetToolTip(wxS("预览所选网络的自动布线"));
+    m_routeAllButton->SetToolTip(wxS("预览全部可布线网络，结果见报告"));
+    m_saveRouteButton->SetToolTip(wxS("将布线结果另存为新板图"));
     button(wxT("适配全部"), [this] { m_canvas->Fit(); });
     button(wxT("＋"), [this] { m_canvas->Zoom(1.4); });
     button(wxT("－"), [this] { m_canvas->Zoom(1 / 1.4); });
@@ -125,11 +131,23 @@ PcbFrame::PcbFrame(wxWindow* parent, const wxString& path)
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     notebook->AddPage(m_report, wxT("报告"));
     side->Add(notebook, 1, wxEXPAND);
-    side->Add(new wxStaticText(sidebar, wxID_ANY, wxT("对象属性（毫米）")), 0, wxALL, FromDIP(8));
+    auto* heading = new wxStaticText(sidebar, wxID_ANY, wxS("属性 · mm"));
+    Theme::BindFg(heading, UiColor::TextSecondary);
+    side->Add(heading, 0, wxALL, FromDIP(8));
     m_inspector = new wxTextCtrl(sidebar, wxID_ANY,
         wxT("未选择对象"),
         wxDefaultPosition, FromDIP(wxSize(-1, 185)), wxTE_MULTILINE | wxTE_READONLY);
     side->Add(m_inspector, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+    for (wxWindow* control : std::initializer_list<wxWindow*>{sidebar, notebook, layerPage, netPage, footprintPage,
+        m_layers, m_netSearch, m_nets, m_footprintSearch, m_footprints, m_report, m_inspector, show, hide})
+    {
+        Theme::BindBg(control, UiColor::Surface);
+        Theme::BindFg(control, UiColor::Text);
+    }
+    Theme::BindFg(m_autoRefresh, UiColor::Text);
+    Theme::BindFg(m_summary, UiColor::TextSecondary);
+    Theme::BindBg(GetStatusBar(), UiColor::Surface);
+    Theme::BindFg(GetStatusBar(), UiColor::TextSecondary);
     sidebar->SetSizer(side);
     m_canvas = new PcbCanvas(split);
     m_canvas->SetToolTip(wxT("滚轮缩放 · 中键或右键平移 · 单击查看属性"));

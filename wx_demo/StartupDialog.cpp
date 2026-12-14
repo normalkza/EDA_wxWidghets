@@ -92,6 +92,12 @@ StartupDialog::StartupDialog()
     m_key->SetMaxLength(1024);
     form->Add(m_key, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
     auto* showKey = new wxCheckBox(m_login, wxID_ANY, wxS("显示密钥"));
+    Theme::BindFg(showKey, UiColor::Text);
+    for (auto* field : {m_username, m_key})
+    {
+        Theme::BindBg(field, UiColor::CardBg);
+        Theme::BindFg(field, UiColor::Text);
+    }
     form->Add(showKey, 0, wxBOTTOM, FromDIP(9));
     m_error = Text(m_login, wxEmptyString, 9);
     m_error->SetForegroundColour(Theme::Get(UiColor::Error));
@@ -108,7 +114,7 @@ StartupDialog::StartupDialog()
     form->Add(offline, 0, wxEXPAND | wxTOP, FromDIP(10));
     form->AddStretchSpacer();
     auto* formOuter = new wxBoxSizer(wxVERTICAL);
-    formOuter->Add(form, 1, wxEXPAND | wxALL, FromDIP(34));
+    formOuter->Add(form, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(32));
     m_login->SetSizer(formOuter);
 
     auto* welcome = new wxBoxSizer(wxVERTICAL);
@@ -139,6 +145,7 @@ StartupDialog::StartupDialog()
     outer->Add(pages, 1, wxEXPAND);
     SetSizer(outer);
     SetSize(FromDIP(wxSize(810, 560)));
+    Theme::FitWindow(this, wxSize(710, 496));
     CentreOnScreen();
 
     submit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Login(); });

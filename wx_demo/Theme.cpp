@@ -1,6 +1,8 @@
 #include "Theme.h"
 
 #include <wx/config.h>
+#include <wx/display.h>
+#include <algorithm>
 #include <wx/app.h>
 #include <array>
 #include <functional>
@@ -8,6 +10,17 @@
 wxDEFINE_EVENT(wxEVT_THEME_CHANGED, wxCommandEvent);
 
 bool Theme::s_dark = false;
+
+void Theme::FitWindow(wxTopLevelWindow* window, const wxSize& minimum)
+{
+    const wxDisplay display(window->GetParent() ? window->GetParent() : window);
+    const wxRect area = display.IsOk() ? display.GetClientArea() : wxGetClientDisplayRect();
+    const auto cap = [&](const wxSize& size) {
+        return wxSize(std::min(size.x, area.width), std::min(size.y, area.height));
+    };
+    window->SetMinSize(cap(window->FromDIP(minimum)));
+    window->SetSize(cap(window->GetSize()));
+}
 
 namespace
 {
@@ -210,18 +223,33 @@ std::vector<Theme::Binding>& Theme::Bindings()
     return bindings;
 }
 
-void Theme::BindBg(wxWindow* window, UiColor id)
+void Theme::BindColour(wxWindow* window, UiColor id, bool background)
 {
     if (!window) return;
-    window->SetBackgroundColour(Get(id));
-    Bindings().push_back({ window, id, true });
+    if (background) window->SetBackgroundColour(Get(id));
+    else window->SetForegroundColour(Get(id));
+    // Property rows are recycled on every drag and simulation tick.
+    auto& bindings = Bindings();
+    std::erase_if(bindings, [](const Binding& b) { return !b.window; });
+    for (auto& binding : bindings)
+    {
+        if (binding.window.get() == window && binding.background == background)
+        {
+            binding.color = id;
+            return;
+        }
+    }
+    bindings.push_back({window, id, background});
+}
+
+void Theme::BindBg(wxWindow* window, UiColor id)
+{
+    BindColour(window, id, true);
 }
 
 void Theme::BindFg(wxWindow* window, UiColor id)
 {
-    if (!window) return;
-    window->SetForegroundColour(Get(id));
-    Bindings().push_back({ window, id, false });
+    BindColour(window, id, false);
 }
 
 void Theme::NotifyChanged()

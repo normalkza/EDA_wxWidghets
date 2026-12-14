@@ -181,6 +181,29 @@ void RealTools(const wxString& compiler, const wxString& folder)
     result = VerilogRunner::Run(request, cancelled);
     if (!result.success) std::cerr << result.output.ToStdString(wxConvUTF8) << std::endl;
     Require(result.success && result.output.Contains("PASS: canvas XOR"), "real compiler verifies generated canvas connectivity");
+    circuit.formatVersion = 3;
+    circuit.components.push_back({5,"CLOCK",10,210,0});
+    circuit.components.push_back({6,"REGISTER",190,220,2});
+    circuit.components.back().fallingEdge = true;
+    circuit.components.push_back({7,"COUNTER",200,340,9});
+    circuit.components.back().counterMax = 2;
+    circuit.components.push_back({8,"ADDER",340,230,3});
+    circuit.components.push_back({9,"SUBTRACTOR",340,350,3});
+    circuit.components.push_back({10,"DFF",500,100,2});
+    circuit.wires.insert(circuit.wires.end(), {{5,0,6,1},{3,0,6,0},{5,0,7,0},{1,0,8,0},{2,0,8,1},
+        {1,0,9,0},{2,0,9,1},{5,0,10,1},{3,0,10,0}});
+    Require(VerilogWorkspace::FromCircuit(circuit, generated, error), "generate arithmetic and clocked RTL");
+    request.top = "clock_tb";
+    request.sources = {{1,"circuit.v",wxString(),generated},{2,"clock_tb.v",wxString(),
+        "module clock_tb; reg a=0,b=1,clk=0; circuit_top dut(.in_c1(a),.in_c2(b),.clk_c5(clk));\n"
+        "initial begin #1; clk=1; #1; if(dut.n_c6_o0!==0 || dut.n_c10_o0!==1 || dut.n_c7_o0!==1 || "
+        "dut.n_c9_o1!==1) $fatal(1,\"sample\"); clk=0; #1; if(dut.n_c6_o0!==1) $fatal(1,\"edge\"); "
+        "a=1; clk=1; #1; if(dut.n_c7_o4!==1 || dut.n_c8_o1!==1) $fatal(1,\"carry\"); "
+        "clk=0; #1; clk=1; #1; if(dut.q_c7!==0) $fatal(1,\"wrap\"); "
+        "$display(\"PASS: clocked canvas\"); $finish; end endmodule\n"}};
+    result = VerilogRunner::Run(request, cancelled);
+    if (!result.success) std::cerr << result.output.ToStdString(wxConvUTF8) << std::endl;
+    Require(result.success && result.output.Contains("PASS: clocked canvas"), "Icarus verifies generated clocked and arithmetic RTL");
     request.top = "dff_tb";
     request.sources = {{1, "dff.v", wxString(), VerilogWorkspace::DffTemplate()}, {2, "dff_tb.v", wxString(),
         "module dff_tb; reg clk=0,rst=0,d=0; wire q; dff dut(clk,rst,d,q);\n"
@@ -230,8 +253,14 @@ int wmain(int argc, wchar_t** argv)
             generated.Contains("assign n_c3_o0 = (n_c1_o0 ^ n_c2_o0);") && generated.Contains("assign out_c4 = n_c3_o0;"),
             "canvas export retains ports, named internal nets and connectivity");
         circuit.formatVersion = 3; circuit.components.push_back({5, "CLOCK", 20, 250, 0});
+        circuit.components.push_back({6, "REGISTER", 210, 240, 2});
+        circuit.components.back().fallingEdge = true;
+        circuit.wires.push_back({5, 0, 6, 1, {}});
+        Require(VerilogWorkspace::FromCircuit(circuit, generated, error) && generated.Contains("input wire clk_c5") &&
+            generated.Contains("negedge n_c5_o0"), "clock ports and selected edge are exported");
         const auto preserved = generated;
-        Require(!VerilogWorkspace::FromCircuit(circuit, generated, error) && generated == preserved, "unsupported RTL export is non-mutating");
+        circuit.components.back().type = "UNKNOWN";
+        Require(!VerilogWorkspace::FromCircuit(circuit, generated, error) && generated == preserved, "invalid RTL export is non-mutating");
         std::atomic_bool cancelled{false}; VerilogRunner::Request request;
         request.compiler = executable; request.runtime = executable; request.sources = {{42, "test.v", wxString(), "module test; endmodule\n"}};
         request.simulate = true; request.timeoutSeconds = 3;

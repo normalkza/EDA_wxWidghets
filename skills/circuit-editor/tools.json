@@ -60,9 +60,14 @@
                     "MUX",
                     "COMPARATOR",
                     "DFF",
-                    "COUNTER"
+                    "COUNTER",
+                    "SPLITTER",
+                    "DEMUX",
+                    "ADDER",
+                    "SUBTRACTOR",
+                    "REGISTER"
                   ],
-                  "description": "Use an available workspace component type. Build half/full adders from XOR/AND/OR gates; ADDER is not an available primitive."
+                  "description": "Use an available workspace component type. For gate-level examples use XOR/AND/OR. ADDER and SUBTRACTOR are single-bit blocks."
                 },
                 "x": {
                   "type": "integer",
@@ -78,7 +83,7 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 16,
-                  "description": "Number of input pins, not bit width. INPUT/BUTTON/CLOCK/CONSTANT=0; OUTPUT/LED/PROBE/NOT=1; MUX=3; COMPARATOR=2; COUNTER=9; DFF defaults to 2; multi-input gates use 2..16."
+                  "description": "Number of input pins, not bit width. INPUT/BUTTON/CLOCK/CONSTANT=0; OUTPUT/LED/PROBE/NOT/SPLITTER=1; MUX/ADDER/SUBTRACTOR=3; COMPARATOR/DEMUX/REGISTER=2; COUNTER=9; DFF defaults to 2; multi-input gates use 2..16."
                 },
                 "rotation": {
                   "type": "integer",

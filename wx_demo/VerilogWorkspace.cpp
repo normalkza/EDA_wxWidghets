@@ -44,7 +44,8 @@ bool FromCircuit(const CircuitDocument& circuit, wxString& code, wxString& error
     if (!CircuitValidation::Validate(circuit, error)) return false;
     if (circuit.components.empty()) { error = wxS("当前画布没有元件。"); return false; }
     const std::set<std::string> supported{"INPUT", "OUTPUT", "BUTTON", "CONSTANT", "LED", "PROBE",
-        "AND", "OR", "NOT", "NAND", "NOR", "XOR", "MUX", "COMPARATOR"};
+        "AND", "OR", "NOT", "NAND", "NOR", "XOR", "MUX", "COMPARATOR", "SPLITTER", "DEMUX",
+        "ADDER", "SUBTRACTOR", "REGISTER", "DFF", "COUNTER", "CLOCK"};
     std::map<std::pair<int, int>, std::string> inputs;
     const auto signal = [](int id, int pin) { return "n_c" + std::to_string(id) + "_o" + std::to_string(pin); };
     for (const auto& wire : circuit.wires) inputs[{wire.targetId, wire.targetPin}] = signal(wire.sourceId, wire.sourcePin);
@@ -70,6 +71,70 @@ bool FromCircuit(const CircuitDocument& circuit, wxString& code, wxString& error
         else if (part.type == "CONSTANT") assignments << "    assign " << out << " = 1'b" << (part.high ? '1' : '0') << ";\n";
         else if (part.type == "NOT") assignments << "    assign " << out << " = ~(" << input(part.id, 0) << ");\n";
         else if (part.type == "MUX") assignments << "    assign " << out << " = " << input(part.id, 2) << " ? " << input(part.id, 1) << " : " << input(part.id, 0) << ";\n";
+        else if (part.type == "CLOCK")
+        {
+            ports.push_back("input wire clk_c" + id);
+            assignments << "    assign " << out << " = clk_c" << id << ";\n";
+        }
+        else if (part.type == "SPLITTER" || part.type == "DEMUX")
+        {
+            for (int pin = 0; pin < 2; ++pin)
+            {
+                assignments << "    assign " << signal(part.id, pin) << " = " << input(part.id, 0);
+                if (part.type == "DEMUX") assignments << (pin ? " & " : " & ~") << input(part.id, 1);
+                assignments << ";\n";
+            }
+        }
+        else if (part.type == "ADDER" || part.type == "SUBTRACTOR")
+        {
+            const auto a = input(part.id, 0), b = input(part.id, 1), c = input(part.id, 2);
+            const auto invert = part.type == "SUBTRACTOR" ? "~" : "";
+            assignments << "    assign " << out << " = " << a << " ^ " << b << " ^ " << c << ";\n"
+                << "    assign " << signal(part.id, 1) << " = (" << invert << a << " & " << b
+                << ") | (" << invert << "(" << a << " ^ " << b << ") & " << c << ");\n";
+        }
+        else if (ComponentRegistry::HasClockEdge(part.type))
+        {
+            const auto q = "q_c" + id;
+            const auto pin = [&](int i, bool pullup = false) {
+                return pullup && !inputs.contains({part.id, i}) ? std::string("1'b1") : input(part.id, i);
+            };
+            const auto edge = part.fallingEdge ? "negedge " : "posedge ";
+            if (part.type == "COUNTER")
+            {
+                const auto en = pin(1, true), load = pin(2), up = pin(3, true), clr = pin(8);
+                const auto max = "4'd" + std::to_string(part.counterMax);
+                declarations << "    reg [3:0] " << q << " = 4'd" << part.counterInitial << ";\n";
+                for (int bit = 0; bit < 4; ++bit)
+                    assignments << "    assign " << signal(part.id, bit) << " = " << q << "[" << bit << "];\n";
+                assignments << "    assign " << signal(part.id, 4) << " = !" << clr << " && !" << load
+                    << " && " << en << " && (" << up << " ? " << q << " == " << max << " : " << q << " == 0);\n"
+                    << "    always @(" << edge << pin(0) << " or posedge " << clr << ") begin\n"
+                    << "        if (" << clr << ") " << q << " <= 0;\n"
+                    << "        else if (" << load << ") " << q << " <= {" << pin(7) << ", " << pin(6)
+                    << ", " << pin(5) << ", " << pin(4) << "} % " << part.counterMax + 1 << ";\n"
+                    << "        else if (" << en << ") begin\n"
+                    << "            if (" << up << ") " << q << " <= (" << q << " >= " << max << ") ? 0 : " << q << " + 1;\n"
+                    << "            else " << q << " <= (" << q << " == 0) ? " << max << " : " << q << " - 1;\n"
+                    << "        end\n    end\n";
+            }
+            else
+            {
+                declarations << "    reg " << q << " = 1'b" << int(part.high) << ";\n";
+                assignments << "    assign " << out << " = " << q << ";\n";
+                if (model->outputs.size() == 2)
+                    assignments << "    assign " << signal(part.id, 1) << " = ~" << q << ";\n";
+                assignments << "    always @(" << edge << pin(1);
+                if (part.inputCount == 3)
+                    assignments << " or posedge " << pin(2) << ") begin\n        if (" << pin(2) << ") " << q << " <= 1'b0;\n        else ";
+                else if (part.inputCount == 4)
+                    assignments << " or negedge " << pin(3, true) << " or negedge " << pin(2, true) << ") begin\n"
+                        << "        if (!" << pin(3, true) << ") " << q << " <= 1'b0;\n"
+                        << "        else if (!" << pin(2, true) << ") " << q << " <= 1'b1;\n        else ";
+                else assignments << ") begin\n        ";
+                assignments << q << " <= " << pin(0) << ";\n    end\n";
+            }
+        }
         else if (part.type == "COMPARATOR")
         {
             // The registry names define the comparator's output order.
@@ -89,8 +154,8 @@ bool FromCircuit(const CircuitDocument& circuit, wxString& code, wxString& error
         }
     }
     std::ostringstream result;
-    result << "`timescale 1ns/1ps\n\n// Generated from the current combinational circuit.\n";
-    result << "// Unconnected inputs are tied to 1'b0; input initial levels become external stimuli.\n";
+    result << "`timescale 1ns/1ps\n\n// Generated from the current circuit.\n";
+    result << "// Drive inputs and clocks from an external testbench.\n";
     if (ports.empty()) result << "module circuit_top;\n";
     else
     {

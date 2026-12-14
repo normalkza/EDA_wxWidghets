@@ -1,5 +1,6 @@
 #include "Canvas.h"
 #include "DigitalSimulator.h"
+#include "ComponentRegistry.h"
 #include <algorithm>
 #include <limits>
 #include <queue>
@@ -507,7 +508,7 @@ bool Canvas::RecomputeCircuit()
     wxString error;
     const auto document = ExportDocument();
     if (std::any_of(document.components.begin(), document.components.end(),
-        [](const auto& data) { return data.type == "DFF" || data.type == "COUNTER"; }))
+        [](const auto& data) { return ComponentRegistry::HasClockEdge(data.type); }))
     {
         DigitalSimulator simulator;
         if (!simulator.Compile(document, m_documentRevision, error))

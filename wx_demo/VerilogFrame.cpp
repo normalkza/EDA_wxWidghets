@@ -72,7 +72,7 @@ void ConfigureEditor(wxStyledTextCtrl& editor)
 VerilogFrame::VerilogFrame(wxWindow* parent, Canvas* canvas)
     : wxFrame(parent, wxID_ANY, wxS("Verilog 代码工作区"), wxDefaultPosition, parent->FromDIP(wxSize(1100, 760))), m_canvas(canvas), m_timer(this)
 {
-    SetMinSize(FromDIP(wxSize(760, 550))); Theme::BindBg(this, UiColor::WindowBg);
+    Theme::FitWindow(this, wxSize(760, 520)); Theme::BindBg(this, UiColor::WindowBg);
     SetFont(wxFontInfo(9).FaceName("Microsoft YaHei UI"));
     auto* menus = new wxMenuBar; auto* file = new wxMenu;
     file->Append(wxID_NEW, wxS("新建代码\tCtrl+N")); file->Append(wxID_OPEN, wxS("打开代码…\tCtrl+O"));

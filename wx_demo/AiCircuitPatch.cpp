@@ -130,7 +130,7 @@ bool AiCircuitExecutor::BuildPatchCandidate(const CircuitDocument& original, con
             const auto* definition = ComponentRegistry::Find(part.type);
             if (!definition || !definition->IsAvailable())
                 return fail(wxS("当前不可用的元件类型：") + wxString::FromUTF8(part.type) +
-                    wxS("。请使用 capabilities 中的类型；半/全加器须用 XOR、AND、OR 和端口搭建，不能直接添加 ADDER。"));
+                    wxS("。请选择元件库中可用的类型。"));
             if (!definition->AcceptsInputCount(part.inputCount))
                 return fail(wxString::Format(wxS("%s 的 inputCount 须为 %d～%d，收到 %d。inputCount 是输入引脚数，不是位宽。"),
                     wxString::FromUTF8(part.type), definition->minInputCount, definition->maxInputCount, part.inputCount));

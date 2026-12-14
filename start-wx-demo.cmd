@@ -2,6 +2,8 @@
 setlocal
 if exist "%~dp0wx_demo.exe" (
   set "WX_DEMO_APP_DIR=%~dp0."
+) else if exist "%~dp0x64\Release\wx_demo.exe" (
+  set "WX_DEMO_APP_DIR=%~dp0x64\Release"
 ) else (
   set "WX_DEMO_APP_DIR=%~dp0x64\Debug"
 )

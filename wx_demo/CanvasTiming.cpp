@@ -89,13 +89,13 @@ bool Canvas::EditSelectedTimingParameters()
     if (ComponentRegistry::SupportsInitialLevel(original.type))
     {
         grid->Add(new wxStaticText(&dialog, wxID_ANY,
-            original.type == "DFF" ? wxT("初始 Q") : wxT("初始电平")), 0, wxALIGN_CENTER_VERTICAL);
+            ComponentRegistry::IsDataStorage(original.type) ? wxT("初始 Q") : wxT("初始电平")), 0, wxALIGN_CENTER_VERTICAL);
         initial = new wxChoice(&dialog, wxID_ANY);
         initial->Append("0"); initial->Append("1"); initial->SetSelection(original.high ? 1 : 0);
         grid->Add(initial, 1, wxEXPAND);
     }
     wxChoice* edge = nullptr;
-    if ((original.type == "DFF" && original.inputCount == 3) || original.type == "COUNTER")
+    if (ComponentRegistry::HasClockEdge(original.type))
     {
         grid->Add(new wxStaticText(&dialog, wxID_ANY, wxT("触发沿")), 0, wxALIGN_CENTER_VERTICAL);
         edge = new wxChoice(&dialog, wxID_ANY);
@@ -127,7 +127,7 @@ bool Canvas::EditSelectedTimingParameters()
     root->Add(grid, 1, wxEXPAND | wxALL, FromDIP(20));
     if (initial)
         initial->SetToolTip(original.type == "DFF" && original.inputCount == 4 ?
-            wxT("上升沿采样；SET、CLR 低有效，CLR 优先。") :
+            wxT("SET、CLR 低有效，CLR 优先。") :
             original.type == "DFF" && original.inputCount == 3 ?
             wxT("RESET 高有效异步复位。") : wxT("保存到电路的初始电平。"));
     if (label) label->SetToolTip(wxT("连接 IN 后，可在仿真中查看波形。"));
